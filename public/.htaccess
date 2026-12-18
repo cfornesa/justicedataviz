@@ -1,0 +1,20 @@
+Options -Indexes
+
+RewriteEngine On
+
+# Block direct access to dotfiles
+RewriteRule (^|/)\. - [F,L]
+
+# Serve existing files and directories directly
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Embed route: /<slug>/embed -> index.php?slug=<slug>&embed=1
+RewriteRule ^([a-z0-9-]+)/embed/?$ index.php?slug=$1&embed=1 [L,QSA]
+
+# Exhibit route: /<slug> -> index.php?slug=<slug>
+RewriteRule ^([a-z0-9-]+)/?$ index.php?slug=$1 [L,QSA]
+
+# Fallback anything else to index.php (returns plain 404)
+RewriteRule ^ index.php [L,QSA]
