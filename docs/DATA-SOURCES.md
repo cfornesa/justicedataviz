@@ -8,6 +8,7 @@ Rule for every exhibit: a plaque shows only fields the source holds. No invented
 
 - Access: free download (CSV and XLSX) from mappingpoliceviolence.org.
 - Cadence: the source updates every weekend; records carry about a 2-week lag. Site refresh weekly, owner-approved before publish.
+- Verified Dec 18, 2026 (Slice 0 audit): the public XLSX at mappingpoliceviolence.us/s/MPVDatasetDownload.xlsx is stale. Its internal modified date is 2026-08-22, it holds 15,550 dated rows, and its maximum incident date is 2026-08-18. A weekly refresh against this file alone would never change. Before Slice 4, check whether the Airtable CSV download route carries newer records; the pipeline source route is not settled until that check runs.
 - Fields used: victim name, age, race, gender, image URL, date of incident, city, state, officers involved, news article link.
 - Honesty notes: the source holds no date of birth, so plaques show age only. Some image URLs are wrong or dead; a broken photo falls back to a plain frame with the name in text.
 
