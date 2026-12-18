@@ -6,6 +6,8 @@ How work is planned, tracked, and closed on this repo. This mirrors the Augmentr
 
 One milestone per slice. Every issue joins its slice milestone at creation. One slice, one milestone, no exceptions.
 
+Created Dec 18, 2026. GitHub assigned the numbers in slice order: Slice 0 is milestone 1, Slice 1 is milestone 2, Slice 2 is milestone 3, Slice 3 is milestone 4, Slice 4 is milestone 5, Slice 5 is milestone 6, Slice 6 is milestone 7, Slice 7 is milestone 8, Slice 8 is milestone 9, Slice 9 is milestone 10, Slice 10 is milestone 11, Slice 11 is milestone 12.
+
 | Milestone | Scope |
 | --- | --- |
 | Slice 0 — Fit Test | One real exhibit page on a Hostinger test path, one real data file. Gates the architecture. |
