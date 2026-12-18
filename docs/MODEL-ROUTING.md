@@ -36,7 +36,7 @@ One line per slice, written when the slice closes.
 | Slice | Lane and model used | Result (pass / pass with rework / fail) | Rework size | Notes |
 | --- | --- | --- | --- | --- |
 | 0 — Fit Test | Antigravity — Gemini Neon, High tier (Orchestrator — Gemini Neon High) | pass | None | Standalone PHP/HTML subdomain `test.justicedataviz.com` on Cloud Startup; web PHP 8.3.38, CLI PHP 8.5.14. All 4 Part 5 lines pass; cron refresh & failure rule verified on host; data week `2026-08-10..2026-08-16` confirmed from MPV XLSX max date `2026-08-18`. |
-| 1 — Skeleton Site | | | | |
+| 1 — Skeleton Site | 1A seed rows — OpenCode Go GLM-5.3 (opencode-go/glm-5.3), Default variant, Build agent | PASS (deploy by Antigravity lane) | none | lane had no host route; deploy split to Antigravity by design |
 | 2 — Shared Engine | | | | |
 | 3 — Pipeline Skeleton | | | | |
 | 4 — Police Murders | | | | |
