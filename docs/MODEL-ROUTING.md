@@ -12,7 +12,7 @@ The unit is the prompt, not the phase. Every prompt or starter states at the top
 | --- | --- | --- | --- | --- |
 | Planning, architecture, issue creation | Claude Code | Claude Sonnet (current) | Plan Mode | No implementation in this lane. |
 | Fit test, site shell, whole-app work | Antigravity | Gemini Neon, High tier (picker entry "Orchestrator — Gemini Neon High"; verified in the owner's picker Dec 18, 2026) | Orchestrator | Branch only. Antigravity's unit is a whole web application. |
-| Main implementation: PHP shell, table, pipeline, exhibit pages | OpenCode Go | GLM-5.3 (`opencode-go/glm-5.3`; Go lineup checked Dec 17, 2026; picker presence verified by the owner Dec 18, 2026) | Build agent, High variant | The promotion lane: scope beyond small edits is earned here. |
+| Main implementation: PHP shell, table, pipeline, exhibit pages | OpenCode Go | GLM-5.3 (`opencode-go/glm-5.3`; Go lineup checked Dec 17, 2026; picker presence verified by the owner Dec 18, 2026) | Build agent, Default variant (High is reserved for hard runs; the Go plan's shared monthly usage cap is the binding budget) | The promotion lane: scope beyond small edits is earned here. |
 | Hardest single runs: Three.js engine, ICE aggregation | OpenCode Go | Kimi K3.1 Pro (`opencode-go/kimi-k3.1-pro`) | Standard | One run, one deliverable. |
 | Fast small edits | OpenCode Go | DeepSeek V4.1 Flash (`opencode-go/deepseek-v4.1-flash`) | Standard | Small, named scope only. |
 | Tests, data validation, pipeline first drafts | Mistral Vibe | Mistral Medium (current) | Local, tight permissions | No broad shell access. No secrets in its workspace. |
