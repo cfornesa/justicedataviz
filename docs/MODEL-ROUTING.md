@@ -1,0 +1,49 @@
+# Model Routing — the Extra-Tools-First Challenge
+
+Ruled by the owner, Dec 18, 2026 (PLAN.md section 12). This project is built with OpenCode Go, Mistral Vibe, and Antigravity as the working lanes. Codex is limited to merging. Claude Code is limited to planning. The aim: use the owner's access to these services, and reduce dependence on Codex and Claude Code, which carry AugmentrART and the other projects.
+
+## Standing rule
+
+The unit is the prompt, not the phase. Every prompt or starter states at the top the specific tool, the exact model, and the mode to use. Model names below come from the Dec 5, 2026 routing check; re-check the current best model per lane at each starter and record the name used in the scorecard.
+
+## Lanes
+
+| Work | Tool | Model class | Mode | Notes |
+| --- | --- | --- | --- | --- |
+| Planning, architecture, issue creation | Claude Code | Claude Sonnet (current) | Plan Mode | No implementation in this lane. |
+| Fit test, site shell, whole-app work | Antigravity | Best Gemini on the owner's AI Pro plan | Orchestrator | Branch only. Antigravity's unit is a whole web application. |
+| Main implementation: PHP shell, table, pipeline, exhibit pages | OpenCode Go | Strongest general build model on the plan | Standard | The promotion lane: scope beyond small edits is earned here. |
+| Hardest single runs: Three.js engine, ICE aggregation | OpenCode Go | Strongest single-run model on the plan | Standard | One run, one deliverable. |
+| Fast small edits | OpenCode Go | Fast Flash-class model | Standard | Small, named scope only. |
+| Tests, data validation, pipeline first drafts | Mistral Vibe | Mistral Medium (current) | Local, tight permissions | No broad shell access. No secrets in its workspace. |
+| Review, second opinion per slice | OpenCode Go | Haiku-class model | Standard | One pass per slice, before merge. |
+| Merging, tip verification, cutover | Codex | GPT Luna class | Medium | Merges only. No feature code unless the exit rule fires. |
+
+## Guardrails
+
+- No lane touches Hostinger production credentials. The database password never appears in a prompt, an issue, or a commit.
+- All extra-tool work happens on branches. Nothing reaches the live domain before Slice 11.
+- Every deliverable is verified against its issue's pass lines before it goes to the merge lane. Verification is diff-scoped against the last verified version.
+
+## Exit rule
+
+The challenge is an experiment, not a trap. If one lane fails the same gate twice, that work class moves to Codex, and the failure is recorded in the scorecard. The project does not stall to protect the experiment.
+
+## Scorecard
+
+One line per slice, written when the slice closes.
+
+| Slice | Lane and model used | Result (pass / pass with rework / fail) | Rework size | Notes |
+| --- | --- | --- | --- | --- |
+| 0 — Fit Test | | | | |
+| 1 — Skeleton Site | | | | |
+| 2 — Shared Engine | | | | |
+| 3 — Pipeline Skeleton | | | | |
+| 4 — Police Murders | | | | |
+| 5 — Government Killings | | | | |
+| 6 — Gaza | | | | |
+| 7 — Media Mentions | | | | |
+| 8 — ICE | | | | |
+| 9 — Incarceration Landscape | | | | |
+| 10 — Embed System | | | | |
+| 11 — Cutover | | | | |
