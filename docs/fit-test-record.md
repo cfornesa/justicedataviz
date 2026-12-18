@@ -3,7 +3,8 @@
 - **Date:** 2026-12-18
 - **Repo / Branch:** `cfornesa/justicedataviz` on `slice-0/fit-test`
 - **Tool / Model / Mode:** Antigravity — Gemini Neon, High tier (picker entry `"Orchestrator — Gemini Neon High"`), Orchestrator mode
-- **Status:** **PROVISIONAL PASS** (pending owner verification)
+- **Status:** **PASS**
+- Owner sign-off: Dec 18, 2026.
 
 ## Environment
 
@@ -110,7 +111,7 @@
 3. **The embed footer shows name, source, update date, and link back:** **PASS**
 4. **One cron refresh lands and is visible in the update date:** **PASS**
 
-**Overall verdict: PASS (PROVISIONAL pending owner verification).** No kill line fired. The Hostinger + PHP + MySQL + single `exhibits` table + external JSON + Three.js architecture passes the Slice 0 fit test.
+**Overall verdict: PASS.** No kill line fired. The Hostinger + PHP + MySQL + single `exhibits` table + external JSON + Three.js architecture passes the Slice 0 fit test.
 
 ## Owner Steps Needed
 

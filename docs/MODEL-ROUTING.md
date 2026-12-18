@@ -35,7 +35,7 @@ One line per slice, written when the slice closes.
 
 | Slice | Lane and model used | Result (pass / pass with rework / fail) | Rework size | Notes |
 | --- | --- | --- | --- | --- |
-| 0 — Fit Test | Antigravity — Gemini Neon, High tier (Orchestrator — Gemini Neon High) | pass (PROVISIONAL — pending owner verification) | None | Standalone PHP/HTML subdomain `test.justicedataviz.com` on Cloud Startup; web PHP 8.3.38, CLI PHP 8.5.14. All 4 Part 5 lines pass; cron refresh & failure rule verified on host; data week `2026-08-10..2026-08-16` confirmed from MPV XLSX max date `2026-08-18`. |
+| 0 — Fit Test | Antigravity — Gemini Neon, High tier (Orchestrator — Gemini Neon High) | pass | None | Standalone PHP/HTML subdomain `test.justicedataviz.com` on Cloud Startup; web PHP 8.3.38, CLI PHP 8.5.14. All 4 Part 5 lines pass; cron refresh & failure rule verified on host; data week `2026-08-10..2026-08-16` confirmed from MPV XLSX max date `2026-08-18`. |
 | 1 — Skeleton Site | | | | |
 | 2 — Shared Engine | | | | |
 | 3 — Pipeline Skeleton | | | | |
