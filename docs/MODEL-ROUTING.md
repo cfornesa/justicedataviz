@@ -11,7 +11,7 @@ The unit is the prompt, not the phase. Every prompt or starter states at the top
 | Work | Tool | Model class | Mode | Notes |
 | --- | --- | --- | --- | --- |
 | Planning, architecture, issue creation | Claude Code | Claude Sonnet (current) | Plan Mode | No implementation in this lane. |
-| Fit test, site shell, whole-app work | Antigravity | Best Gemini on the owner's AI Pro plan | Orchestrator | Branch only. Antigravity's unit is a whole web application. |
+| Fit test, site shell, whole-app work | Antigravity | Gemini Neon, High tier (picker entry "Orchestrator — Gemini Neon High"; verified in the owner's picker Dec 18, 2026) | Orchestrator | Branch only. Antigravity's unit is a whole web application. |
 | Main implementation: PHP shell, table, pipeline, exhibit pages | OpenCode Go | Strongest general build model on the plan | Standard | The promotion lane: scope beyond small edits is earned here. |
 | Hardest single runs: Three.js engine, ICE aggregation | OpenCode Go | Strongest single-run model on the plan | Standard | One run, one deliverable. |
 | Fast small edits | OpenCode Go | Fast Flash-class model | Standard | Small, named scope only. |
