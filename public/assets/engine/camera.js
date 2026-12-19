@@ -73,7 +73,7 @@ export function createCameraRig(THREE, canvas, camera, controls, { onTap, onChan
 
   function turn(amount) {
     tween = null;
-    glideTo(camera.position, yaw + amount, pitch);
+    glideTo(camera.position, yaw - amount, pitch);
   }
 
   function reset() {
