@@ -2,10 +2,13 @@
 declare(strict_types=1);
 
 /**
- * Shared page shell for Justice Data Viz (Slice 0 fit test).
- * Reads one exhibit row by slug via prepared statement and prints:
- *   - metadata fields escaped on output
- *   - css in <head>, html in <body>, js at the end of <body> as stored
+ * Shared page shell for Justice Data Viz (Slice 1B).
+ * Serves:
+ *   - Home page (/) with exhibit cards read from `exhibits`
+ *   - Data and Sources page (/sources) with table metadata + verbatim honesty notes
+ *   - Exhibit pages (/<slug>) preserving Slice 0 behavior
+ *   - Plain View (/<slug>?view=plain), server-rendered with no JavaScript
+ *   - Embed route (/<slug>/embed) stripping site chrome and keeping the credit footer
  */
 
 function jdv_escape(string $value): string
@@ -25,85 +28,70 @@ function jdv_safe_url(string $url): string
     return '';
 }
 
-function jdv_load_db_helper(): void
+function jdv_find_lib_file(string $filename): ?string
 {
     $candidates = [
-        dirname(__DIR__) . '/lib/db.php',
-        dirname(__DIR__, 2) . '/jdv-test/lib/db.php',
-        dirname(__DIR__, 3) . '/jdv-test/lib/db.php',
-        dirname(__DIR__, 4) . '/jdv-test/lib/db.php',
+        dirname(__DIR__) . '/lib/' . $filename,
+        dirname(__DIR__, 2) . '/jdv-test/lib/' . $filename,
+        dirname(__DIR__, 3) . '/jdv-test/lib/' . $filename,
+        dirname(__DIR__, 4) . '/jdv-test/lib/' . $filename,
     ];
     $home = $_SERVER['HOME'] ?? getenv('HOME') ?: '';
     if (is_string($home) && $home !== '') {
-        $candidates[] = rtrim($home, '/') . '/jdv-test/lib/db.php';
+        $candidates[] = rtrim($home, '/') . '/jdv-test/lib/' . $filename;
     }
 
     foreach ($candidates as $path) {
         if (is_file($path) && is_readable($path)) {
-            require_once $path;
-            return;
+            return $path;
         }
     }
 
-    throw new RuntimeException('Database helper not found.');
+    return null;
 }
 
-function jdv_render_404(string $message = 'Exhibit not found.'): void
+function jdv_load_db_helper(): void
 {
-    http_response_code(404);
-    header('Content-Type: text/html; charset=utf-8');
-    $msg = jdv_escape($message);
-    echo <<<HTML
-<!doctype html>
-<html lang="en" data-theme="dark">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>404 — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
-</head>
-<body>
-  <main class="simple-page">
-    <div class="simple-card">
-      <h1>404 — Not Found</h1>
-      <p>{$msg}</p>
-      <p><a href="/">Back to fit test home</a></p>
-    </div>
-  </main>
-</body>
-</html>
-HTML;
-    exit;
+    $path = jdv_find_lib_file('db.php');
+    if ($path === null) {
+        throw new RuntimeException('Database helper not found.');
+    }
+    require_once $path;
 }
 
-function jdv_render_home(): void
+/**
+ * @return array<string, string>
+ */
+function jdv_load_honesty_notes(): array
 {
-    http_response_code(200);
-    header('Content-Type: text/html; charset=utf-8');
-    echo <<<HTML
-<!doctype html>
-<html lang="en" data-theme="dark">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Justice Data Viz — Slice 0 Fit Test</title>
-  <link rel="stylesheet" href="/assets/shell.css">
-</head>
-<body>
-  <main class="simple-page">
-    <div class="simple-card">
-      <h1>Justice Data Viz — Fit Test</h1>
-      <p>Slice 0 Hostinger architecture test path. This subdomain is separate from the live site.</p>
-      <div class="simple-links">
-        <a href="/police-murders">Open Police Murders Exhibit</a>
-        <a href="/police-murders/embed">Open Embed Route</a>
-      </div>
-    </div>
-  </main>
-</body>
-</html>
-HTML;
-    exit;
+    $path = jdv_find_lib_file('honesty_notes.php');
+    if ($path === null) {
+        return [];
+    }
+    $notes = require $path;
+    return is_array($notes) ? $notes : [];
+}
+
+function jdv_resolve_theme(string $default = 'dark'): string
+{
+    $themeDefault = strtolower(trim($default));
+    if (!in_array($themeDefault, ['dark', 'light'], true)) {
+        $themeDefault = 'dark';
+    }
+    $theme = $themeDefault;
+    if (isset($_GET['theme']) && is_string($_GET['theme'])) {
+        $requestedTheme = strtolower(trim($_GET['theme']));
+        if (in_array($requestedTheme, ['dark', 'light'], true)) {
+            $theme = $requestedTheme;
+        }
+    }
+    return $theme;
+}
+
+function jdv_has_updated_at(string $raw): bool
+{
+    $raw = trim($raw);
+    return $raw !== '' && !str_starts_with($raw, '0000-00-00');
 }
 
 function jdv_format_updated_at(string $raw): string
@@ -120,9 +108,495 @@ function jdv_format_updated_at(string $raw): string
     }
 }
 
+function jdv_render_site_header(string $active = ''): string
+{
+    $homeCurrent = $active === 'home' ? ' aria-current="page"' : '';
+    $sourcesCurrent = $active === 'sources' ? ' aria-current="page"' : '';
+
+    return <<<HTML
+  <header class="site-header">
+    <a class="site-brand" href="/">Justice Data Viz</a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="/"{$homeCurrent}>Home</a>
+      <a href="/sources"{$sourcesCurrent}>Data and Sources</a>
+    </nav>
+  </header>
+HTML;
+}
+
+function jdv_render_site_footer(): string
+{
+    return <<<HTML
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>Justice Data Viz — a Fornesus project</span>
+      <a href="https://justicedataviz.com" rel="noopener noreferrer">justicedataviz.com</a>
+    </div>
+  </footer>
+HTML;
+}
+
+/**
+ * @return array<int, array<string, mixed>>
+ */
+function jdv_fetch_published_exhibits(PDO $pdo): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, slug, title, description, source_name, source_url, credit_line, data_path, updated_at, sort_order
+         FROM exhibits
+         WHERE published = 1
+         ORDER BY sort_order ASC, id ASC'
+    );
+    $stmt->execute();
+    $rows = $stmt->fetchAll();
+    return is_array($rows) ? $rows : [];
+}
+
+/**
+ * Read a local exhibit JSON file from public/data/ with realpath boundary validation.
+ *
+ * @return array<int|string, mixed>|null
+ */
+function jdv_read_exhibit_json(string $dataPath): ?array
+{
+    $dataPath = trim($dataPath);
+    if ($dataPath === '' || !str_starts_with($dataPath, '/data/')) {
+        return null;
+    }
+
+    $dataRoot = realpath(__DIR__ . '/data');
+    if ($dataRoot === false) {
+        return null;
+    }
+
+    $relative = substr($dataPath, strlen('/data/'));
+    if ($relative === '' || str_contains($relative, "\0")) {
+        return null;
+    }
+
+    $filePath = realpath($dataRoot . DIRECTORY_SEPARATOR . $relative);
+    if ($filePath === false || !str_starts_with($filePath, $dataRoot . DIRECTORY_SEPARATOR)) {
+        return null;
+    }
+
+    if (!is_file($filePath) || !is_readable($filePath)) {
+        return null;
+    }
+
+    $raw = file_get_contents($filePath);
+    if ($raw === false) {
+        return null;
+    }
+
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+function jdv_render_404(string $message = 'Exhibit not found.'): void
+{
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    $theme = jdv_escape(jdv_resolve_theme('dark'));
+    $header = jdv_render_site_header();
+    $footer = jdv_render_site_footer();
+    $msg = jdv_escape($message);
+    echo <<<HTML
+<!doctype html>
+<html lang="en" data-theme="{$theme}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>404 — Justice Data Viz</title>
+  <link rel="stylesheet" href="/assets/shell.css">
+</head>
+<body>
+{$header}
+  <main class="simple-page">
+    <div class="simple-card">
+      <h1>404 — Not Found</h1>
+      <p>{$msg}</p>
+      <div class="simple-links">
+        <a href="/">Home</a>
+        <a href="/sources">Data and Sources</a>
+      </div>
+    </div>
+  </main>
+{$footer}
+</body>
+</html>
+HTML;
+    exit;
+}
+
+function jdv_render_server_error(string $message = 'Unable to load page right now.'): void
+{
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    $msg = jdv_escape($message);
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 — Justice Data Viz</title><link rel="stylesheet" href="/assets/shell.css"></head><body><main class="simple-page"><div class="simple-card"><h1>500 — Server Error</h1><p>' . $msg . '</p></div></main></body></html>';
+    exit;
+}
+
+function jdv_render_home(PDO $pdo, string $theme): void
+{
+    $rows = jdv_fetch_published_exhibits($pdo);
+    $themeEsc = jdv_escape($theme);
+    $header = jdv_render_site_header('home');
+    $footer = jdv_render_site_footer();
+
+    $cardsHtml = '';
+    foreach ($rows as $row) {
+        $slug = (string) ($row['slug'] ?? '');
+        $slugUrl = '/' . rawurlencode($slug);
+        $plainUrl = $slugUrl . '?view=plain';
+        $titleEsc = jdv_escape((string) ($row['title'] ?? ''));
+        $descEsc = jdv_escape((string) ($row['description'] ?? ''));
+        $sourceNameEsc = jdv_escape((string) ($row['source_name'] ?? ''));
+        $updatedRaw = (string) ($row['updated_at'] ?? '');
+
+        $updatedMeta = '';
+        if (jdv_has_updated_at($updatedRaw)) {
+            $updatedIsoEsc = jdv_escape($updatedRaw);
+            $updatedLabelEsc = jdv_escape(jdv_format_updated_at($updatedRaw));
+            $updatedMeta = '<span>Updated: <time datetime="' . $updatedIsoEsc . '">' . $updatedLabelEsc . '</time></span>';
+        }
+
+        $slugUrlEsc = jdv_escape($slugUrl);
+        $plainUrlEsc = jdv_escape($plainUrl);
+
+        $cardsHtml .= <<<HTML
+      <article class="exhibit-card">
+        <h2 class="exhibit-card-title"><a href="{$slugUrlEsc}">{$titleEsc}</a></h2>
+        <p class="exhibit-card-description">{$descEsc}</p>
+        <div class="exhibit-card-meta">
+          <span>Source: {$sourceNameEsc}</span>
+          {$updatedMeta}
+        </div>
+        <div class="exhibit-card-actions">
+          <a class="card-link-primary" href="{$slugUrlEsc}">Open exhibit</a>
+          <a class="card-link-secondary" href="{$plainUrlEsc}">Plain view</a>
+        </div>
+      </article>
+
+HTML;
+    }
+
+    if ($cardsHtml === '') {
+        $cardsHtml = '<p class="empty-state">No published exhibits found.</p>';
+    }
+
+    http_response_code(200);
+    header('Content-Type: text/html; charset=utf-8');
+    echo <<<HTML
+<!doctype html>
+<html lang="en" data-theme="{$themeEsc}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Justice Data Viz</title>
+  <link rel="stylesheet" href="/assets/shell.css">
+</head>
+<body>
+{$header}
+  <main class="page-main">
+    <section class="page-intro">
+      <h1>Justice Data Viz</h1>
+      <p>Interactive public-data exhibits. Choose an exhibit to open its page or browse the no-JavaScript Plain View.</p>
+    </section>
+    <section class="exhibit-grid" aria-label="Exhibits">
+{$cardsHtml}    </section>
+  </main>
+{$footer}
+</body>
+</html>
+HTML;
+    exit;
+}
+
+/**
+ * @param array<string, string> $honestyNotes
+ */
+function jdv_render_sources(PDO $pdo, string $theme, array $honestyNotes): void
+{
+    $rows = jdv_fetch_published_exhibits($pdo);
+    $themeEsc = jdv_escape($theme);
+    $header = jdv_render_site_header('sources');
+    $footer = jdv_render_site_footer();
+
+    $entriesHtml = '';
+    foreach ($rows as $row) {
+        $slug = (string) ($row['slug'] ?? '');
+        $slugEsc = jdv_escape($slug);
+        $slugUrl = '/' . rawurlencode($slug);
+        $plainUrl = $slugUrl . '?view=plain';
+        $slugUrlEsc = jdv_escape($slugUrl);
+        $plainUrlEsc = jdv_escape($plainUrl);
+        $titleEsc = jdv_escape((string) ($row['title'] ?? ''));
+        $descEsc = jdv_escape((string) ($row['description'] ?? ''));
+        $sourceNameEsc = jdv_escape((string) ($row['source_name'] ?? ''));
+        $sourceUrlSafe = jdv_safe_url((string) ($row['source_url'] ?? ''));
+        $sourceUrlEsc = jdv_escape($sourceUrlSafe);
+        $creditLineEsc = jdv_escape((string) ($row['credit_line'] ?? ''));
+        $updatedRaw = (string) ($row['updated_at'] ?? '');
+
+        $sourceValue = $sourceUrlEsc !== ''
+            ? '<a href="' . $sourceUrlEsc . '" target="_blank" rel="noopener noreferrer">' . $sourceNameEsc . '</a>'
+            : $sourceNameEsc;
+
+        $updatedBlock = '';
+        if (jdv_has_updated_at($updatedRaw)) {
+            $updatedIsoEsc = jdv_escape($updatedRaw);
+            $updatedLabelEsc = jdv_escape(jdv_format_updated_at($updatedRaw));
+            $updatedBlock = '<dt>Updated</dt><dd><time datetime="' . $updatedIsoEsc . '">' . $updatedLabelEsc . '</time></dd>';
+        }
+
+        $honestyBlock = '';
+        if (isset($honestyNotes[$slug]) && trim($honestyNotes[$slug]) !== '') {
+            $honestyEsc = jdv_escape($honestyNotes[$slug]);
+            $honestyBlock = '<p class="source-entry-honesty"><strong>Honesty notes:</strong> ' . $honestyEsc . '</p>';
+        }
+
+        $entriesHtml .= <<<HTML
+      <article class="source-entry" id="source-{$slugEsc}">
+        <div class="source-entry-header">
+          <h2 class="source-entry-title"><a href="{$slugUrlEsc}">{$titleEsc}</a></h2>
+          <div class="source-entry-links">
+            <a href="{$slugUrlEsc}">Open exhibit</a>
+            <a href="{$plainUrlEsc}">Plain view</a>
+          </div>
+        </div>
+        <p class="source-entry-description">{$descEsc}</p>
+        <dl class="source-entry-meta">
+          <dt>Source</dt>
+          <dd>{$sourceValue}</dd>
+          <dt>Credit</dt>
+          <dd>{$creditLineEsc}</dd>
+          {$updatedBlock}
+        </dl>
+        {$honestyBlock}
+      </article>
+
+HTML;
+    }
+
+    if ($entriesHtml === '') {
+        $entriesHtml = '<p class="empty-state">No published exhibits found.</p>';
+    }
+
+    http_response_code(200);
+    header('Content-Type: text/html; charset=utf-8');
+    echo <<<HTML
+<!doctype html>
+<html lang="en" data-theme="{$themeEsc}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data and Sources — Justice Data Viz</title>
+  <link rel="stylesheet" href="/assets/shell.css">
+</head>
+<body>
+{$header}
+  <main class="page-main">
+    <section class="page-intro">
+      <h1>Data and Sources</h1>
+      <p>Source metadata, credit lines, and honesty notes for every published exhibit. Gaps in the source are shown as gaps.</p>
+    </section>
+    <div class="sources-list">
+{$entriesHtml}    </div>
+  </main>
+{$footer}
+</body>
+</html>
+HTML;
+    exit;
+}
+
+/**
+ * @param array<string, mixed> $exhibit
+ * @param array<string, string> $honestyNotes
+ */
+function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyNotes): void
+{
+    $slug = (string) $exhibit['slug'];
+    $titleEsc = jdv_escape((string) $exhibit['title']);
+    $descEsc = jdv_escape((string) $exhibit['description']);
+    $sourceNameEsc = jdv_escape((string) $exhibit['source_name']);
+    $sourceUrlSafe = jdv_safe_url((string) $exhibit['source_url']);
+    $sourceUrlEsc = jdv_escape($sourceUrlSafe);
+    $creditLineEsc = jdv_escape((string) $exhibit['credit_line']);
+    $dataPath = trim((string) $exhibit['data_path']);
+    $updatedRaw = (string) $exhibit['updated_at'];
+
+    $exhibitUrlEsc = jdv_escape('/' . rawurlencode($slug));
+    $embedRouteUrlEsc = jdv_escape('/' . rawurlencode($slug) . '/embed');
+    $themeEsc = jdv_escape($theme);
+    $header = jdv_render_site_header();
+    $footer = jdv_render_site_footer();
+
+    $updatedSpan = '';
+    if (jdv_has_updated_at($updatedRaw)) {
+        $updatedIsoEsc = jdv_escape($updatedRaw);
+        $updatedLabelEsc = jdv_escape(jdv_format_updated_at($updatedRaw));
+        $updatedSpan = '<span>Updated: <time id="exhibit-updated-at" datetime="' . $updatedIsoEsc . '">' . $updatedLabelEsc . '</time></span>';
+    }
+
+    $sourceAction = $sourceUrlEsc !== ''
+        ? '<a href="' . $sourceUrlEsc . '" target="_blank" rel="noopener noreferrer">Source: ' . $sourceNameEsc . '</a>'
+        : '';
+
+    $honestyBlock = '';
+    if (isset($honestyNotes[$slug]) && trim($honestyNotes[$slug]) !== '') {
+        $honestyEsc = jdv_escape($honestyNotes[$slug]);
+        $honestyBlock = '<p class="plain-view-note"><strong>Honesty notes:</strong> ' . $honestyEsc . '</p>';
+    }
+
+    if ($dataPath === '') {
+        $mainBody = <<<HTML
+    <div class="plain-pending-shell">
+      <section class="plain-pending-card" aria-label="Data build pending">
+        <h2 class="plain-pending-heading">Data build pending</h2>
+        <p class="plain-pending-line">The <strong>{$titleEsc}</strong> exhibit is part of the site skeleton. Its records will come from <strong>{$sourceNameEsc}</strong>.</p>
+        <p class="plain-pending-note">The full data build for this exhibit lands in a later slice. No records, totals, or charts are shown in plain view, and none are invented here.</p>
+        {$honestyBlock}
+      </section>
+    </div>
+HTML;
+    } else {
+        $records = jdv_read_exhibit_json($dataPath);
+        if ($records === null) {
+            $mainBody = <<<HTML
+    <div class="plain-pending-shell">
+      <section class="plain-pending-card" aria-label="Data unavailable">
+        <h2 class="plain-pending-heading">Data file unavailable</h2>
+        <p class="plain-pending-note">The data file for <strong>{$titleEsc}</strong> could not be read right now. No placeholder records are shown.</p>
+        {$honestyBlock}
+      </section>
+    </div>
+HTML;
+        } else {
+            // Stable sort by date descending (preserving file order for equal dates)
+            $indexed = [];
+            foreach (array_values($records) as $idx => $rec) {
+                if (is_array($rec)) {
+                    $indexed[] = ['idx' => $idx, 'rec' => $rec];
+                }
+            }
+            usort($indexed, static function (array $a, array $b): int {
+                $dateA = (string) ($a['rec']['date'] ?? '');
+                $dateB = (string) ($b['rec']['date'] ?? '');
+                $cmp = strcmp($dateB, $dateA);
+                return $cmp !== 0 ? $cmp : ($a['idx'] <=> $b['idx']);
+            });
+
+            $count = count($indexed);
+            $countLabel = $count . ' ' . ($count === 1 ? 'record' : 'records');
+            $dates = [];
+            foreach ($indexed as $item) {
+                $d = trim((string) ($item['rec']['date'] ?? ''));
+                if ($d !== '') {
+                    $dates[] = $d;
+                }
+            }
+            $windowSpan = '';
+            if ($dates !== []) {
+                sort($dates);
+                $minDateEsc = jdv_escape($dates[0]);
+                $maxDateEsc = jdv_escape($dates[count($dates) - 1]);
+                $windowSpan = '<span>Window: ' . $minDateEsc . ' to ' . $maxDateEsc . '</span>';
+            }
+
+            $tbodyHtml = '';
+            foreach ($indexed as $item) {
+                $rec = $item['rec'];
+                $nameRaw = trim((string) ($rec['name'] ?? ''));
+                $nameEsc = jdv_escape($nameRaw !== '' ? $nameRaw : 'Name withheld');
+                $dateRaw = trim((string) ($rec['date'] ?? ''));
+                $dateEsc = jdv_escape($dateRaw);
+                $dateCell = $dateRaw !== ''
+                    ? '<time datetime="' . $dateEsc . '">' . $dateEsc . '</time>'
+                    : '';
+                $cityEsc = jdv_escape((string) ($rec['city'] ?? ''));
+                $stateEsc = jdv_escape((string) ($rec['state'] ?? ''));
+
+                $tbodyHtml .= <<<HTML
+            <tr>
+              <th scope="row">{$nameEsc}</th>
+              <td>{$dateCell}</td>
+              <td>{$cityEsc}</td>
+              <td>{$stateEsc}</td>
+            </tr>
+
+HTML;
+            }
+
+            $mainBody = <<<HTML
+    <div class="plain-view">
+      <div class="plain-view-summary">
+        <strong>{$countLabel}</strong>
+        {$windowSpan}
+        <span>Plain view (server-rendered, no JavaScript)</span>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="plain-table-caption" class="plain-table-wrap">
+        <table class="plain-table">
+          <caption id="plain-table-caption">{$titleEsc} records</caption>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Date</th>
+              <th scope="col">City</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+{$tbodyHtml}          </tbody>
+        </table>
+      </div>
+      {$honestyBlock}
+    </div>
+HTML;
+        }
+    }
+
+    http_response_code(200);
+    header('Content-Type: text/html; charset=utf-8');
+    echo <<<HTML
+<!doctype html>
+<html lang="en" data-theme="{$themeEsc}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{$titleEsc} — Plain View — Justice Data Viz</title>
+  <link rel="stylesheet" href="/assets/shell.css">
+</head>
+<body class="is-plain">
+{$header}
+  <section class="exhibit-intro" aria-label="Exhibit overview">
+    <h1 class="exhibit-title">{$titleEsc}</h1>
+    <p class="exhibit-description">{$descEsc}</p>
+    <div class="exhibit-meta">
+      <span>{$creditLineEsc}</span>
+      {$updatedSpan}
+    </div>
+    <nav class="exhibit-actions" aria-label="Exhibit views">
+      <a href="{$exhibitUrlEsc}">Interactive view</a>
+      <a href="{$embedRouteUrlEsc}">Embed view</a>
+      {$sourceAction}
+    </nav>
+  </section>
+  <main id="exhibit-root" class="exhibit-root plain-root">
+{$mainBody}
+  </main>
+{$footer}
+</body>
+</html>
+HTML;
+    exit;
+}
+
 // Resolve route from query string or REQUEST_URI
 $slug = '';
 $isEmbed = false;
+$isPlain = isset($_GET['view']) && is_string($_GET['view']) && strtolower(trim($_GET['view'])) === 'plain';
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $requestPath = is_string($requestPath) ? trim($requestPath, '/') : '';
 
@@ -130,7 +604,13 @@ if (isset($_GET['slug']) && is_string($_GET['slug']) && $_GET['slug'] !== '') {
     $slug = trim($_GET['slug']);
     $isEmbed = isset($_GET['embed']) && ($_GET['embed'] === '1' || strtolower((string) $_GET['embed']) === 'true');
 } elseif ($requestPath === '' || $requestPath === 'index.php') {
-    jdv_render_home();
+    try {
+        jdv_load_db_helper();
+        $pdo = jdv_get_pdo();
+        jdv_render_home($pdo, jdv_resolve_theme('dark'));
+    } catch (Throwable) {
+        jdv_render_server_error('Unable to load exhibits right now.');
+    }
 } else {
     $parts = explode('/', $requestPath);
     if (count($parts) === 1) {
@@ -140,6 +620,20 @@ if (isset($_GET['slug']) && is_string($_GET['slug']) && $_GET['slug'] !== '') {
         $isEmbed = true;
     } else {
         jdv_render_404('Page not found.');
+    }
+}
+
+if ($slug === 'sources') {
+    if ($isEmbed) {
+        jdv_render_404('Page not found.');
+    }
+    try {
+        jdv_load_db_helper();
+        $pdo = jdv_get_pdo();
+        $honestyNotes = jdv_load_honesty_notes();
+        jdv_render_sources($pdo, jdv_resolve_theme('dark'), $honestyNotes);
+    } catch (Throwable) {
+        jdv_render_server_error('Unable to load data and sources right now.');
     }
 }
 
@@ -159,10 +653,7 @@ try {
     $stmt->execute([':slug' => $slug]);
     $exhibit = $stmt->fetch();
 } catch (Throwable) {
-    http_response_code(500);
-    header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>500 — Server Error</h1><p>Unable to load exhibit right now.</p></body></html>';
-    exit;
+    jdv_render_server_error('Unable to load exhibit right now.');
 }
 
 if (!is_array($exhibit)) {
@@ -170,16 +661,11 @@ if (!is_array($exhibit)) {
 }
 
 // Theme selection (dark default or row default; allow explicit light/dark override on query string)
-$themeDefault = strtolower((string) ($exhibit['embed_theme_default'] ?? 'dark'));
-if (!in_array($themeDefault, ['dark', 'light'], true)) {
-    $themeDefault = 'dark';
-}
-$theme = $themeDefault;
-if (isset($_GET['theme']) && is_string($_GET['theme'])) {
-    $requestedTheme = strtolower(trim($_GET['theme']));
-    if (in_array($requestedTheme, ['dark', 'light'], true)) {
-        $theme = $requestedTheme;
-    }
+$theme = jdv_resolve_theme((string) ($exhibit['embed_theme_default'] ?? 'dark'));
+
+if (!$isEmbed && $isPlain) {
+    $honestyNotes = jdv_load_honesty_notes();
+    jdv_render_exhibit_plain($exhibit, $theme, $honestyNotes);
 }
 
 $titleEsc = jdv_escape((string) $exhibit['title']);
@@ -194,17 +680,20 @@ $dataPathEsc = jdv_escape($dataPathSafe);
 $updatedRaw = (string) $exhibit['updated_at'];
 $updatedIsoEsc = jdv_escape($updatedRaw);
 $updatedLabelEsc = jdv_escape(jdv_format_updated_at($updatedRaw));
+$hasUpdated = jdv_has_updated_at($updatedRaw);
 
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $host = isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'test.justicedataviz.com';
 $hostClean = preg_replace('/[^a-zA-Z0-9.:-]/', '', $host) ?: 'test.justicedataviz.com';
 $fullExhibitUrl = $scheme . '://' . $hostClean . '/' . rawurlencode((string) $exhibit['slug']);
 $fullExhibitUrlEsc = jdv_escape($fullExhibitUrl);
+$plainRouteUrlEsc = jdv_escape('/' . rawurlencode((string) $exhibit['slug']) . '?view=plain');
 $embedRouteUrlEsc = jdv_escape('/' . rawurlencode((string) $exhibit['slug']) . '/embed');
 
 $exhibitCss = (string) $exhibit['css'];
 $exhibitHtml = (string) $exhibit['html'];
 $exhibitJs = (string) $exhibit['js'];
+$hasExhibitJs = trim($exhibitJs) !== '';
 
 header('Content-Type: text/html; charset=utf-8');
 ?>
@@ -215,31 +704,33 @@ header('Content-Type: text/html; charset=utf-8');
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $titleEsc ?> — Justice Data Viz</title>
   <link rel="stylesheet" href="/assets/shell.css">
+<?php if (trim($exhibitCss) !== ''): ?>
   <style>
 <?= $exhibitCss ?>
 
   </style>
+<?php endif; ?>
 </head>
 <body class="<?= $isEmbed ? 'is-embed' : 'is-full' ?>">
 <?php if (!$isEmbed): ?>
-  <header class="site-header">
-    <a class="site-brand" href="/">Justice Data Viz</a>
-    <nav class="site-nav" aria-label="Primary">
-      <a href="<?= $embedRouteUrlEsc ?>">Embed view</a>
-      <?php if ($sourceUrlEsc !== ''): ?>
-        <a href="<?= $sourceUrlEsc ?>" target="_blank" rel="noopener noreferrer">Source: <?= $sourceNameEsc ?></a>
-      <?php endif; ?>
-    </nav>
-  </header>
+<?= jdv_render_site_header() ?>
 
   <section class="exhibit-intro" aria-label="Exhibit overview">
     <h1 class="exhibit-title"><?= $titleEsc ?></h1>
     <p class="exhibit-description"><?= $descEsc ?></p>
     <div class="exhibit-meta">
       <span><?= $creditLineEsc ?></span>
+<?php if ($hasUpdated): ?>
       <span>Updated: <time id="exhibit-updated-at" datetime="<?= $updatedIsoEsc ?>"><?= $updatedLabelEsc ?></time></span>
-      <span>Slice 0 fit test (test path)</span>
+<?php endif; ?>
     </div>
+    <nav class="exhibit-actions" aria-label="Exhibit views">
+      <a href="<?= $plainRouteUrlEsc ?>">Plain view (no JavaScript)</a>
+      <a href="<?= $embedRouteUrlEsc ?>">Embed view</a>
+      <?php if ($sourceUrlEsc !== ''): ?>
+        <a href="<?= $sourceUrlEsc ?>" target="_blank" rel="noopener noreferrer">Source: <?= $sourceNameEsc ?></a>
+      <?php endif; ?>
+    </nav>
   </section>
 <?php endif; ?>
 
@@ -270,14 +761,14 @@ header('Content-Type: text/html; charset=utf-8');
     <a class="embed-footer-link" href="<?= $fullExhibitUrlEsc ?>" target="_blank" rel="noopener noreferrer">View full exhibit &#8599;</a>
   </footer>
 <?php else: ?>
-  <footer class="site-footer">
-    <span>Justice Data Viz — Slice 0 Hostinger Fit Test. Source holds no date of birth; plaques display age only.</span>
-  </footer>
+<?= jdv_render_site_footer() ?>
 <?php endif; ?>
+<?php if ($hasExhibitJs): ?>
 
   <script type="module">
 <?= $exhibitJs ?>
 
   </script>
+<?php endif; ?>
 </body>
 </html>
