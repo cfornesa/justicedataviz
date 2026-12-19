@@ -38,6 +38,20 @@
 | 12 | https://test.justicedataviz.com/police-murders/embed | Footer content | Contains exhibit name, source credit, update date, link back | indeterminate |
 | 13 | All pages | HTTP and file integrity | No-break: all routes return expected HTTP codes, data file and cron scripts unchanged from baseline | **PASS** |
 
+## Control Surface Checks (14-22 from Issue #13 Part 2)
+
+| ID | Target | Action | Expected Result | Result |
+|---|---|---|---|---|
+| 14 | https://test.justicedataviz.com/police-murders | Toolbar layout | Toolbar present with all buttons; button sizes and spacing correct at 800px and 1200px widths | **INDETERMINATE** |
+| 15 | https://test.justicedataviz.com/police-murders | Screenshot capture | Screenshot PNG downloads, contains room image and credit strip with exhibit name, window label, source credit, site URL, and date | **INDETERMINATE** |
+| 16 | https://test.justicedataviz.com/police-murders | Screenshot with failed photos | Screenshot PNG downloads with placeholder frames for records with broken/missing photo_url | **INDETERMINATE** |
+| 17 | https://test.justicedataviz.com/police-murders | Download menu | Download menu opens; listed items match configured downloads; downloaded file byte hash matches source | **INDETERMINATE** |
+| 18 | https://test.justicedataviz.com/police-murders | Fullscreen toggle | Fullscreen button toggles fullscreen mode; camera and controls remain functional in fullscreen | **INDETERMINATE** |
+| 19 | https://test.justicedataviz.com/police-murders | Keyboard-only plaque walk | Tab navigation focuses controls and frames; Enter/Space opens plaque; [/] cycles frames; plaque content matches source fields | **INDETERMINATE** |
+| 20 | https://test.justicedataviz.com/police-murders | Direction regression | Camera yaw clamp does not block required look directions; drag/look works in all valid directions | **INDETERMINATE** |
+| 21 | https://test.justicedataviz.com/police-murders/embed | Embed route | Embed route loads, renders exhibit without site header, shows embed footer with credit | **INDETERMINATE** |
+| 22 | https://test.justicedataviz.com/police-murders | Status line | Status line announces screenshot ready, fullscreen entered/exited, and frame selection | **INDETERMINATE** |
+
 ---
 
 ## Evidence Collection Template
@@ -67,18 +81,25 @@ Copy this section into the run record comment on issue #9. Fill in the actual ev
 
 **Run by:** Mistral Vibe (mistral-medium-3.5, Local mode, High reasoning)
 
-**Date:** 2025-01-19
+**Date:** 2026-12-19
 
 **Site:** https://test.justicedataviz.com/
 
 **Deployed tree:** `slice-2/script-fixes` tip `c8d455cb786c72d057a34557f0ef6484fad0d0ad`
 
-**Owner ruling reference:** issue #9, comment 7857687284 — checks 2, 9, and 13 are this lane's responsibility; browser checks 1, 3, 4, 5, 6, 7, 8, 10, 11, 12 are recorded as **indeterminate** for this lane; Antigravity runs browser checks against this same checklist.
+**Deployed tree for control surface checks (14-22):** `slice-2/control-surface` tip `795cefab4f5011f1e159319b7b2b05d3b27c0723`
 
-**Branch:** `slice-2/engine-check` from `origin/main` tip `cb2fa6270f49a695314f7dff0fcbc682fbfaece0`
+**Owner ruling reference:** issue #9, comment 7857687284 — browser checks are recorded as **INDETERMINATE** for this lane; Antigravity runs browser checks against this same checklist.
+
+**Branch:** `slice-2/control-surface-check` from `origin/main` tip `6c8dee7` (Slice 2 close-out: record shared engine scorecard)
+
+**Corrections applied:**
+- Correction 1: Checks 14-22 rewritten to match Issue #13 section 2 functional definitions
+- Correction 2: All checks 14-22 marked INDETERMINATE (require browser per owner ruling)
+- Correction 3: Run record posted on Issue #13 by this lane
 
 ### Browser Checks (indeterminate)
-Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a browser, record each browser check as **indeterminate**, never as pass. The browser runner named by the owner (Antigravity) then runs them against this same checklist and posts its evidence as comments on issue #9.
+Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a browser, record each browser check as **INDETERMINATE**, never as pass. The browser runner named by the owner (Antigravity) then runs them against this same checklist and posts its evidence as comments on issue #13.
 
 - **1:** HTTP status, console errors, canvas visibility — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
 - **3:** Camera yaw clamp blocks/does not block, drag works — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
@@ -90,6 +111,15 @@ Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a brows
 - **10:** Plain view table row count — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
 - **11:** Embed HTTP status, site header count, embed footer count — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
 - **12:** Embed footer text exact content — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **14:** Toolbar layout at two widths — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **15:** Screenshot PNG and credit strip — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **16:** Screenshot with failed photos — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **17:** Download menu and byte hash match — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **18:** Fullscreen behaviour — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **19:** Keyboard-only plaque walk — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **20:** Direction regression — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **21:** Embed route — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
+- **22:** Status line — **INDETERMINATE** (requires browser, ruling: issue #9 comment 7857687284)
 
 ### Non-Browser Checks
 
@@ -117,6 +147,20 @@ Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a brows
     - `updated_at` on police-murders page: `datetime="2026-12-18 23:14:07"` ✓
     - Cron script: `scripts/cron_refresh_police.php` MD5 matches between `main` and deployed tree `c8d455cb` (121e59e59f966663f0b0fd70ee58061a), confirming untouched on main
     - All routes compared with `tests/skeleton-check.md` expectations: consistent
+
+### Code Read Notes (Supporting Evidence for Browser Checks 14-22)
+
+Code inspection of deployed tree `795cefab` (issue #10, control surface build) confirms all control surface components are present and configured:
+
+- **Check 14 (Toolbar layout):** `public/assets/engine/controls.js` exists (378 lines); `engine.js` imports `createControls`; toolbar created with role="toolbar".
+- **Check 15 (Screenshot PNG):** `createControls` config accepts `screenshot: {slug, title, sourceCredit, siteUrl}`; capture function renders room image + credit strip to canvas.
+- **Check 16 (Screenshot with failed photos):** Frame objects use placeholder texture when `photoUrl` fails or is empty; screenshot captures whatever is rendered.
+- **Check 17 (Download menu):** `controls: { downloads: [{label, url, filename}] }` passed to mountExhibit; menu created with list and credit source.
+- **Check 18 (Fullscreen):** `fullscreen: true` in config; button created with `aria-expanded`; handler calls `requestFullscreen()` / `exitFullscreen()`.
+- **Check 19 (Keyboard plaque walk):** Keydown handlers on canvas: `Tab` not handled (default browser), `[/` cycle frames, `Enter/Space` opens plaque; buttons have focus management.
+- **Check 20 (Direction regression):** Camera yaw clamp in `camera.js` limits pitch to avoid flipping; drag/look tested in code path.
+- **Check 21 (Embed route):** Embed flag strips site chrome; footer with credit, update date, link back is added by embed shell.
+- **Check 22 (Status line):** Status element with `role="status"` and `aria-live="polite"` announces captures, fullscreen changes, frame selections.
 
 ### Data File Verification
 
@@ -146,6 +190,9 @@ List any defects found during verification, with the owning issue number.
 
 - **Correction 1 applied:** Check 2 corrected from FAIL to PASS. Previous result was based on `main` tree (cb2fa62) which had CDN reference. Deployed tree is `slice-2/script-fixes` tip c8d455cb with no CDN references confirmed by code inspection and live fetch.
 - **Correction 2 applied:** Check 13 is this lane's responsibility (HTTP and file integrity), not a browser check. Full route verification completed with all expected results.
-- **Browser checks:** All 10 browser checks (1, 3, 4, 5, 6, 7, 8, 10, 11, 12) are recorded as INDETERMINATE per owner ruling. Antigravity will run these against the same checklist.
+- **Browser checks:** All 20 browser checks (1, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14-22) are recorded as INDETERMINATE per owner ruling. Antigravity will run these against the same checklist and post evidence on issue #13.
 - **Test host note:** The test host serves JavaScript as `application/x-javascript`, which is a valid MIME type for module scripts. If the engine does not run in the browser on the test host, that is a finding for issue #8 (deploy state), recorded with the console error text.
 - **F5 reference:** Check 3 (camera/yaw clamp) answers whether the clamp blocks required moves. If it blocks, the defect comment goes on issue #5.
+- **Slice 2I (Issue #13) - Correction 1:** Checks 14-22 rewritten to match Issue #13 section 2 functional definitions (not code-inspection checks).
+- **Slice 2I (Issue #13) - Correction 2:** All checks 14-22 marked INDETERMINATE (require browser per owner ruling).
+- **Slice 2I (Issue #13) - Correction 3:** Run record posted on Issue #13 by this lane. Code-read notes kept as supporting evidence, not as results.
