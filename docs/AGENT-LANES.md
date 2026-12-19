@@ -4,8 +4,8 @@ Per-tool notes for this repo. The shared rules stand in AGENTS.md. The lane map 
 
 ## Antigravity
 
-- Lane: the fit test (Slice 0) and the site shell (Slice 1), whole-application work.
-- Works on its own branch. Never deploys. Never touches the live domain.
+- Lane: the fit test (Slice 0) and the site shell (Slice 1), whole-application work. Also the test-host deploys, each as its own issue (Slice 1B precedent; Slice 2D; owner ruling Dec 18, 2026).
+- Works on its own branch. Deploys to the test host only (test.justicedataviz.com), by the route recorded in the Slice 1 deploy records. Never touches the live domain.
 - Hands off a working tree plus a short record: what was built, what was checked, what was not checked.
 
 ## OpenCode Go
