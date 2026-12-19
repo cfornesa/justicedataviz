@@ -71,6 +71,12 @@ foreach ($files as $name) {
     if (!is_file($path)) {
         refresh_fail('Missing file: exhibits/' . $slug . '/' . $name);
     }
+    $resolvedPath = realpath($path);
+    if ($resolvedPath === false
+        || strpos($resolvedPath, $exhibitDir . DIRECTORY_SEPARATOR) !== 0
+    ) {
+        refresh_fail('Exhibit file is outside the exhibit directory: exhibits/' . $slug . '/' . $name);
+    }
     $data = file_get_contents($path);
     if ($data === false) {
         refresh_fail('Cannot read file: exhibits/' . $slug . '/' . $name);
@@ -125,6 +131,9 @@ foreach ($lines as $line) {
 
 if (!$dryRun) {
     fwrite(STDOUT, sprintf("rows_affected=%d\n", $rowsAffected));
+    if ($rowsAffected === 0) {
+        fwrite(STDOUT, "note=body already matches the repo files; no row changed\n");
+    }
 }
 
 exit(0);
