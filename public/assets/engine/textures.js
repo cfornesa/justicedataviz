@@ -150,8 +150,33 @@ export function createTextureManager(THREE, frames, builder) {
     return entry.promise;
   }
 
+  // Plaque photo: a plain image with no crossOrigin, so it shows whatever the host's CORS
+  // headers. It is separate from the frame texture and is not counted in the frame stats.
+  function loadPlaqueImage(index) {
+    const entry = entries[index];
+    if (!entry || disposed) return Promise.resolve(null);
+    const url = safeHttpUrl(builder.photoUrl(entry.record));
+    if (!url) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const image = new Image();
+      const timer = window.setTimeout(() => finish(false), IMAGE_TIMEOUT_MS);
+      function finish(loaded) {
+        window.clearTimeout(timer);
+        image.onload = null;
+        image.onerror = null;
+        resolve(loaded ? image : null);
+      }
+      image.onload = () => finish(true);
+      image.onerror = () => finish(false);
+      image.referrerPolicy = 'no-referrer';
+      image.decoding = 'async';
+      image.src = url;
+    });
+  }
+
   return {
     ensure,
+    loadPlaqueImage,
     getStats() {
       return { ...stats };
     },

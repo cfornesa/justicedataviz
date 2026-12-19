@@ -242,7 +242,7 @@ export function createRoom(THREE, stage, controls, callbacks) {
     },
     clearWindow,
     loadPhoto(index) {
-      return textures ? textures.ensure(index) : Promise.resolve(null);
+      return textures ? textures.loadPlaqueImage(index) : Promise.resolve(null);
     },
     getObjectScreenPoint(index) {
       if (!current || !current.frames[index] || !active) return null;
