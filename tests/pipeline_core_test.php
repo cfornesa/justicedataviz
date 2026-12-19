@@ -138,6 +138,46 @@ try {
         && $status()->files === ['synthetic.json','first-layer.json','second-layer.json'], 'named failure preservation');
     echo "12 PASS named failure preserves files and status list\n";
 
+    $publish = function ($slug, $value, $file = null) use ($dir, $spec, $parts, $now) {
+        $options = ['now'=>$now];
+        if ($file !== null) $options['output_file'] = $file;
+        return jdv_run($slug, $dir, $spec, fn()=>$parts($value), $options);
+    };
+    check($publish('tmk', 20, 'tmk-episodes.json') === 0
+        && $publish('ice', 21) === 0, 'ownership setup');
+    $target = "$dir/tmk-episodes.json";
+    $tmkHash = hash_file('sha256', $target);
+    $tmkStatus = file_get_contents("$dir/status/tmk.json");
+    $iceStatus = file_get_contents("$dir/status/ice.json");
+    check($publish('ice', 22, 'tmk-episodes.json') === 1
+        && hash_file('sha256', $target) === $tmkHash
+        && file_get_contents("$dir/status/tmk.json") === $tmkStatus
+        && file_get_contents("$dir/status/ice.json") === $iceStatus, 'cross-exhibit refusal');
+    echo "13 PASS cross-exhibit refusal preserves target hash and both statuses\n";
+    check($publish('tmk', 23, 'tmk-episodes.json') === 0
+        && hash_file('sha256', $target) !== $tmkHash
+        && jdv_status_read($dir, 'tmk')->files === ['tmk-episodes.json'], 'own refresh');
+    echo "14 PASS own refresh lists name once\n";
+    check($publish('tmk', 24, 'new-layer.json') === 0 && is_file("$dir/new-layer.json"), 'new name');
+    echo "15 PASS new name\n";
+    foreach (['not JSON', '{}', '{"exhibit":null}'] as $invalid) {
+        file_put_contents("$dir/unknown.json", $invalid);
+        $old = file_get_contents("$dir/status/tmk.json");
+        check($publish('tmk', 25, 'unknown.json') === 1
+            && file_get_contents("$dir/unknown.json") === $invalid
+            && file_get_contents("$dir/status/tmk.json") === $old, 'unknown ownership');
+    }
+    echo "16 PASS undecodable or missing ownership preserves target and status\n";
+    check($publish('police', 26) === 0 && is_file("$dir/police.json")
+        && jdv_json(file_get_contents("$dir/police.json"))->exhibit === 'police', 'default path');
+    echo "17 PASS default police path\n";
+    file_put_contents("$dir/police.json", file_get_contents($target));
+    $old = file_get_contents("$dir/status/police.json");
+    $policeHash = hash_file('sha256', "$dir/police.json");
+    check($publish('police', 27) === 1 && hash_file('sha256', "$dir/police.json") === $policeHash
+        && file_get_contents("$dir/status/police.json") === $old, 'default ownership refusal');
+    echo "18 PASS default path refuses another owner\n";
+
 } catch (Throwable $e) {
     fwrite(STDERR, "FAIL: " . $e->getMessage() . "\n");
 } finally {

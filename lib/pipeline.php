@@ -126,6 +126,20 @@ function jdv_run(string $slug, string $dir, array $spec, callable $pull, array $
     $published = false;
     $previous = null;
     try {
+        $target = "$dir/$file";
+        if (file_exists($target) || is_link($target)) {
+            try {
+                $contents = @file_get_contents($target);
+                if ($contents === false) throw new RuntimeException('Unreadable target');
+                $owner = jdv_json($contents)->exhibit ?? null;
+            } catch (Throwable $e) {
+                $owner = null;
+            }
+            if ($owner !== $slug) {
+                jdv_log("$slug refused: target ownership not confirmed");
+                return 1;
+            }
+        }
         $previous = jdv_status_read($dir, $slug);
         $value = $pull($options['source'] ?? null);
         $data = !empty($options['candidate']) ? $value : jdv_envelope($slug, $spec, $value, $now);
