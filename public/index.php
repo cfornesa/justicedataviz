@@ -313,6 +313,40 @@ HTML;
     exit;
 }
 
+function jdv_source_status(string $slug): string
+{
+    $unrecorded = 'Data status: not recorded';
+    if (preg_match('/\A[a-z0-9-]+\z/', $slug) !== 1) {
+        return $unrecorded;
+    }
+    $path = __DIR__ . '/data/status/' . $slug . '.json';
+    if (!is_file($path) || realpath(dirname($path)) !== dirname((string) realpath($path))) {
+        return $unrecorded;
+    }
+    $json = @file_get_contents($path);
+    $status = $json === false ? null : json_decode($json, true);
+    if (!is_array($status) || ($status['schema'] ?? null) !== 'jdv-status/1') {
+        return $unrecorded;
+    }
+    $good = $status['last_good_at'] ?? null;
+    $newest = $status['source_newest'] ?? null;
+    $date = static fn ($value): ?string => is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}(?:T|$)/', $value) === 1
+        ? substr($value, 0, 10) : null;
+    $goodDate = $date($good);
+    $newestDate = $date($newest);
+    if (($status['state'] ?? null) === 'ok' && $goodDate !== null) {
+        $line = 'Data status: current, last good update ' . $goodDate;
+    } elseif (($status['state'] ?? null) === 'stale' && ($status['stale_reason'] ?? null) === 'failed_pull') {
+        $line = 'Data status: STALE. The last pull failed. ' . ($goodDate !== null
+            ? 'Showing the last good file from ' . $goodDate . '.' : 'Last good update not recorded.');
+    } elseif (($status['state'] ?? null) === 'stale' && ($status['stale_reason'] ?? null) === 'source_behind' && $newestDate !== null) {
+        $line = "Data status: STALE. The source's newest record is dated " . $newestDate . '.';
+    } else {
+        return $unrecorded;
+    }
+    return jdv_escape($line);
+}
+
 /**
  * @param array<string, string> $honestyNotes
  */
@@ -337,6 +371,7 @@ function jdv_render_sources(PDO $pdo, string $theme, array $honestyNotes): void
         $sourceUrlSafe = jdv_safe_url((string) ($row['source_url'] ?? ''));
         $sourceUrlEsc = jdv_escape($sourceUrlSafe);
         $creditLineEsc = jdv_escape((string) ($row['credit_line'] ?? ''));
+        $statusLine = jdv_source_status($slug);
         $updatedRaw = (string) ($row['updated_at'] ?? '');
 
         $sourceValue = $sourceUrlEsc !== ''
@@ -373,6 +408,7 @@ function jdv_render_sources(PDO $pdo, string $theme, array $honestyNotes): void
           <dd>{$creditLineEsc}</dd>
           {$updatedBlock}
         </dl>
+        <p>{$statusLine}</p>
         {$honestyBlock}
       </article>
 

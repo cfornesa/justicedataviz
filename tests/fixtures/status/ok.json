@@ -1,0 +1,12 @@
+{
+  "schema": "jdv-status/1",
+  "exhibit": "ok",
+  "state": "ok",
+  "stale_reason": null,
+  "last_good_at": "2026-12-18T08:00:00Z",
+  "last_attempt_at": "2026-12-18T08:00:00Z",
+  "last_error": null,
+  "source_newest": null,
+  "files": ["ok.json"],
+  "run_place": "host"
+}

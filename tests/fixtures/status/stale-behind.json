@@ -1,0 +1,12 @@
+{
+  "schema": "jdv-status/1",
+  "exhibit": "stale-behind",
+  "state": "stale",
+  "stale_reason": "source_behind",
+  "last_good_at": "2026-12-19T08:00:00Z",
+  "last_attempt_at": "2026-12-19T08:00:00Z",
+  "last_error": null,
+  "source_newest": "2026-11-20",
+  "files": ["stale-behind.json"],
+  "run_place": "host"
+}
