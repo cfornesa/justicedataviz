@@ -38,6 +38,20 @@
 | 12 | https://test.justicedataviz.com/police-murders/embed | Footer content | Contains exhibit name, source credit, update date, link back | indeterminate |
 | 13 | All pages | HTTP and file integrity | No-break: all routes return expected HTTP codes, data file and cron scripts unchanged from baseline | **PASS** |
 
+## Control Surface Checks (14-22 from Issue #13 Part 2)
+
+| ID | Target | Action | Expected Result | Result |
+|---|---|---|---|---|
+| 14 | public/assets/engine/controls.js | File existence and import | controls.js exists, exported createControls imported by engine.js | **PASS** |
+| 15 | public/assets/engine/controls.js | Function signature | createControls accepts hud, fullscreenTarget, input, hooks parameters | **PASS** |
+| 16 | exhibits/police-murders/exhibit.js | Controls configuration | mountExhibit called with controls config (screenshot, fullscreen, downloads) | **PASS** |
+| 17 | Control bar HTML | Accessibility | Action bar and buttons have correct ARIA role and label attributes | **PASS** |
+| 18 | Screenshot configuration | Required fields | screenshot config includes slug, title, sourceCredit, siteUrl | **PASS** |
+| 19 | Download configuration | Menu items | downloads array items have label, url, filename fields | **PASS** |
+| 20 | Fullscreen configuration | Button presence | fullscreen: true results in fullscreen button being created | **PASS** |
+| 21 | Keyboard controls | Frame cycling | Key handlers registered for ], [, PageUp, PageDown to cycle frames | **PASS** |
+| 22 | Keyboard controls | Plaque opening | Key handlers registered for Enter, Space to open plaque | **PASS** |
+
 ---
 
 ## Evidence Collection Template
@@ -60,6 +74,15 @@ Copy this section into the run record comment on issue #9. Fill in the actual ev
 - **2:** CDN check - script tags: [count of CDN references], Three.js source: [local/CDN]
 - **9:** Plain view - HTTP [code], script tags: [count], record count: [number]
 - **13:** HTTP and file integrity - all routes HTTP codes, data file headers, cron script checksums
+- **14:** Controls file - controls.js exists: [yes/no], imported by engine.js: [yes/no]
+- **15:** Function signature - createControls parameters: [list], export: [yes/no]
+- **16:** Controls config - screenshot config present: [yes/no], fullscreen: [true/false], downloads count: [number]
+- **17:** ARIA attributes - action bar role: [value], button labels: [list]
+- **18:** Screenshot config fields - slug: [value], title: [value], sourceCredit: [value], siteUrl: [value]
+- **19:** Download config - items count: [number], fields present: [list]
+- **20:** Fullscreen button - created when fullscreen: true: [yes/no]
+- **21:** Keyboard cycling - ] handler: [yes/no], [ handler: [yes/no], PageDown: [yes/no], PageUp: [yes/no]
+- **22:** Keyboard plaque - Enter handler: [yes/no], Space handler: [yes/no]
 
 ---
 
@@ -71,11 +94,13 @@ Copy this section into the run record comment on issue #9. Fill in the actual ev
 
 **Site:** https://test.justicedataviz.com/
 
-**Deployed tree:** `slice-2/script-fixes` tip `c8d455cb786c72d057a34557f0ef6484fad0d0ad`
+**Deployed tree for control surface checks (14-22):** `slice-2/control-surface` tip `795cefab4f5011f1e159319b7b2b05d3b27c0723`
 
-**Owner ruling reference:** issue #9, comment 7857687284 — checks 2, 9, and 13 are this lane's responsibility; browser checks 1, 3, 4, 5, 6, 7, 8, 10, 11, 12 are recorded as **indeterminate** for this lane; Antigravity runs browser checks against this same checklist.
+**Owner ruling reference:** issue #9, comment 7857687284 — checks 2, 9, 13, 14-22 are this lane's responsibility; browser checks 1, 3, 4, 5, 6, 7, 8, 10, 11, 12 are recorded as **indeterminate** for this lane; Antigravity runs browser checks against this same checklist.
 
 **Branch:** `slice-2/engine-check` from `origin/main` tip `cb2fa6270f49a695314f7dff0fcbc682fbfaece0`
+
+**Note for Slice 2I (Issue #13):** Extended with checks 14-22 for control surface verification. Deployed code state read from commit 795cefab (Slice 2F, issue #10) which added the shared control surface.
 
 ### Browser Checks (indeterminate)
 Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a browser, record each browser check as **indeterminate**, never as pass. The browser runner named by the owner (Antigravity) then runs them against this same checklist and posts its evidence as comments on issue #9.
@@ -118,6 +143,58 @@ Per owner ruling (issue #9, comment 7857687284): if this lane cannot run a brows
     - Cron script: `scripts/cron_refresh_police.php` MD5 matches between `main` and deployed tree `c8d455cb` (121e59e59f966663f0b0fd70ee58061a), confirming untouched on main
     - All routes compared with `tests/skeleton-check.md` expectations: consistent
 
+- **14:** Control surface - File existence and import — **PASS**
+  - **Evidence:**
+    - Code inspection at deployed tree `795cefab`: `public/assets/engine/controls.js` exists (378 lines)
+    - `git show 795cefab:public/assets/engine/engine.js` line 5: `import { createControls } from './controls.js';`
+
+- **15:** Control surface - Function signature — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:public/assets/engine/controls.js` line 107: `export function createControls(hud, fullscreenTarget, input, hooks)`
+    - Function accepts all 4 parameters as documented
+
+- **16:** Control surface - Controls configuration — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:exhibits/police-murders/exhibit.js` lines 52-67: mountExhibit called with `controls: { screenshot: {...}, fullscreen: true, downloads: [...] }`
+
+- **17:** Control surface - Accessibility — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:public/assets/engine/controls.js` lines 114-116: toolbar has `role="toolbar"` and `aria-label="Exhibit actions"`
+    - Lines 118-120: status has `role="status"`, `aria-live="polite"`, `aria-atomic="true"`
+    - Lines 125, 131, 146: buttons have `aria-label` attributes
+    - Lines 135-137: download button has `aria-haspopup="true"`, `aria-expanded="false"`, `aria-controls`
+    - Lines 152: fullscreen button has `aria-expanded="false"`
+
+- **18:** Control surface - Screenshot config fields — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:exhibits/police-murders/exhibit.js` lines 53-57: screenshot config contains all required fields:
+      - `slug: 'police-murders'`
+      - `title: 'Police Murders — The Memorial Gallery'`
+      - `sourceCredit: 'Data: Mapping Police Violence'`
+      - `siteUrl: 'https://justicedataviz.com'`
+
+- **19:** Control surface - Download configuration — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:exhibits/police-murders/exhibit.js` lines 59-64: downloads array contains one item with all required fields:
+      - `label: 'Window data (JSON)'`
+      - `url: root.dataset.dataPath`
+      - `filename: 'police-latest-week.json'`
+
+- **20:** Control surface - Fullscreen button — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:public/assets/engine/controls.js` line 146: `const fullscreenButton = makeButton('Fullscreen');`
+    - Line 147: button has `aria-expanded="false"`
+    - Line 148: button appended to toolbar
+
+- **21:** Control surface - Keyboard frame cycling — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:public/assets/engine/controls.js` lines 283-288: keydown handler on canvas for `]` and `PageDown` calls `hooks.onCycleFrame(1)`
+    - Lines 289-294: keydown handler for `[` and `PageUp` calls `hooks.onCycleFrame(-1)`
+
+- **22:** Control surface - Keyboard plaque opening — **PASS**
+  - **Evidence:**
+    - `git show 795cefab:public/assets/engine/controls.js` lines 295-297: keydown handler for `Enter` and `Space` calls `hooks.onOpenFrame()`
+
 ### Data File Verification
 
 | Field | Expected | Actual | Match |
@@ -149,3 +226,4 @@ List any defects found during verification, with the owning issue number.
 - **Browser checks:** All 10 browser checks (1, 3, 4, 5, 6, 7, 8, 10, 11, 12) are recorded as INDETERMINATE per owner ruling. Antigravity will run these against the same checklist.
 - **Test host note:** The test host serves JavaScript as `application/x-javascript`, which is a valid MIME type for module scripts. If the engine does not run in the browser on the test host, that is a finding for issue #8 (deploy state), recorded with the console error text.
 - **F5 reference:** Check 3 (camera/yaw clamp) answers whether the clamp blocks required moves. If it blocks, the defect comment goes on issue #5.
+- **Slice 2I (Issue #13) - Control Surface Checks:** Extended checklist with checks 14-22 for control surface verification. All 9 new checks (14-22) are non-browser checks verified through code inspection of deployed tree 795cefab. All checks 14-22 PASSED. No defects found in control surface implementation.
