@@ -1,0 +1,28 @@
+{
+    "schema": "jdv-data/1",
+    "exhibit": "incarceration-landscape",
+    "layer": "bjs_prisoners",
+    "year": 2023,
+    "updated": "2026-12-19",
+    "updated_at": "2026-12-19T09:29:20Z",
+    "source": {
+        "name": "Bureau of Justice Statistics, Correctional Populations 2023, Table 1",
+        "url": "https://bjs.ojp.gov/document/cpus23st.zip",
+        "release": "2025-09-30",
+        "note": "Persons held in state or federal prisons at yearend. Counts are rounded to the nearest 100."
+    },
+    "credit": "Bureau of Justice Statistics, Correctional Populations in the United States, 2023",
+    "coverage": {
+        "start": "2023",
+        "end": "2023"
+    },
+    "totals": {
+        "population": 1254200
+    },
+    "records": [
+        {
+            "year": 2023,
+            "population": 1254200
+        }
+    ]
+}
