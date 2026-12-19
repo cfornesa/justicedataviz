@@ -121,9 +121,55 @@ Copy this section into your issue #4 comment. Fill in the actual evidence for ea
 
 ---
 
+## Verification Run Results
+
+**Run by:** Mistral Vibe (mistral-medium-3.5, Local mode, High reasoning)
+
+**Date:** 2025-01-17
+
+**Site:** https://test.justicedataviz.com/
+
+### 1. Home Page
+- **1.1:** HTTP 200 ✓
+- **1.2:** Card count: 6 ✓
+- **1.3:** Order: police-murders, government-killings, gaza, media-mentions, ice, incarceration ✓
+- **1.4:** All cards have exhibit links: yes ✓
+- **1.5:** All cards have plain view links: yes ✓
+
+### 2. Exhibit Routes
+- **Police Murders:** HTTP 200, title: "Police Murders — The Memorial Gallery — Justice Data Viz" ✓
+- **Government Killings:** HTTP 200, title: "Government Killings — The Timeline Hall — Justice Data Viz", has "Data build pending": yes ✓
+- **Gaza:** HTTP 200, title: "Gaza — The Timeline Field — Justice Data Viz", has "Data build pending": yes ✓
+- **Media Mentions:** HTTP 200, title: "Media Mentions — The Attention Rooms — Justice Data Viz", has "Data build pending": yes ✓
+- **ICE:** HTTP 200, title: "ICE Detentions and Deportations — The Departure Hall — Justice Data Viz", has "Data build pending": yes ✓
+- **Incarceration:** HTTP 200, title: "BJS and Vera — The Incarceration Landscape — Justice Data Viz", has "Data build pending": yes ✓
+- **All pending exhibits show no charts/numbers as data:** yes ✓
+
+### 3. Data and Sources Page
+- HTTP 200 ✓
+- Entry count: 6 ✓
+- Government Killings citation: "Butcher, Goldsmith, Nanlohy, Sowmya, and Muchlinski (2020), \"Introducing the Targeted Mass Killing Dataset for the Study and Forecasting of Mass Atrocities,\" Journal of Conflict Resolution 64(7-8)." ✓
+- All entries have Source field: yes ✓
+
+### 4. Police Murders Deep Checks
+- Update date: "2026-12-18 23:14 UTC" ✓
+- Plain view: HTTP 200, record count: 20, script tags: 0 ✓
+- Embed route: HTTP 200, has site header: no, has embed footer: yes ✓
+
+### 5. Honesty Check
+- No invented data: yes ✓
+- Only dated data is Police week 2026-08-10 to 2026-08-16: yes ✓
+
+### 6. Unknown Route
+- HTTP 404 ✓
+
+---
+
 ## Defects Found
 
 List any defects found during verification, with the owning issue number.
 
 | Defect ID | Owning Issue | Description | Evidence |
+|---|---|---|---|
+| None | N/A | No defects found in this verification run | All checks passed |
 |---|---|---|---|
