@@ -112,6 +112,10 @@ function jdv_status_write(string $dir, string $slug, array $status): void
 function jdv_run(string $slug, string $dir, array $spec, callable $pull, array $options = []): int
 {
     if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) throw new RuntimeException('Invalid exhibit slug');
+    $file = $options['output_file'] ?? "$slug.json";
+    if (!is_string($file) || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*\.json$/D', $file)) {
+        throw new RuntimeException('Invalid output file name');
+    }
     $now = $options['now'] ?? jdv_now();
     $lock = @fopen("$dir/.lock-$slug", 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -128,12 +132,14 @@ function jdv_run(string $slug, string $dir, array $spec, callable $pull, array $
         $validate = function ($o) use ($slug, $spec, $now) { jdv_validate($o, $slug, $spec, substr($now, 0, 10)); };
         $validate($data);
         $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        jdv_atomic("$dir/$slug.json", $json, $validate, $options['writer'] ?? null);
+        jdv_atomic("$dir/$file", $json, $validate, $options['writer'] ?? null);
         $published = true;
+        $files = $previous->files ?? [];
+        if (!in_array($file, $files, true)) $files[] = $file;
         $state = [
             'schema'=>'jdv-status/1', 'exhibit'=>$slug, 'state'=>'ok', 'stale_reason'=>null,
             'last_good_at'=>$now, 'last_attempt_at'=>$now, 'last_error'=>null,
-            'source_newest'=>$options['source_newest'] ?? null, 'files'=>["$slug.json"],
+            'source_newest'=>$options['source_newest'] ?? null, 'files'=>$files,
             'run_place'=>$options['run_place'] ?? 'host'
         ];
         if (isset($options['source_newest'], $options['max_age_days'])

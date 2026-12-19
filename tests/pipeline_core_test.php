@@ -106,6 +106,38 @@ try {
     $err = $status()->last_error;
     check(strpos($err, '/private') === false && strpos($err, '?') === false && strpos($err, 'secret') === false && strlen($err) <= 300, 'error sanitization');
     echo "9 PASS error sanitized\n"; $passed++;
+    $named = ['output_file'=>'first-layer.json'];
+    check($run(fn()=>$parts(10), $named) === 0, 'first named publish');
+    $firstHash = hash_file('sha256', "$dir/first-layer.json");
+    check($run(fn()=>$parts(11), ['output_file'=>'second-layer.json']) === 0, 'second named publish');
+    check(is_file("$dir/second-layer.json") && hash_file('sha256', "$dir/first-layer.json") === $firstHash
+        && $status()->state === 'ok' && $status()->files === ['synthetic.json','first-layer.json','second-layer.json'],
+        'named files preserved and listed');
+    check($run(fn()=>$parts(10), $named) === 0
+        && $status()->files === ['synthetic.json','first-layer.json','second-layer.json'], 'unique status names');
+    echo "10 PASS named publishes preserve first hash and accumulate unique names\n";
+    $oldStatus = file_get_contents("$dir/status/synthetic.json");
+    $oldFiles = array_values(array_diff(scandir($dir), ['.','..']));
+    foreach (['sub/file.json','../escape.json','bad.name.json','Upper.json'] as $name) {
+        try {
+            $run(fn()=>$parts(12), ['output_file'=>$name]);
+            throw new RuntimeException('unsafe name accepted');
+        } catch (RuntimeException $e) {
+            check($e->getMessage() === 'Invalid output file name', 'unexpected name result');
+        }
+        check(file_get_contents("$dir/status/synthetic.json") === $oldStatus
+            && array_values(array_diff(scandir($dir), ['.','..'])) === $oldFiles, 'unsafe name wrote files');
+    }
+    echo "11 PASS unsafe names leave files and status untouched\n";
+    $secondHash = hash_file('sha256', "$dir/second-layer.json");
+    $bad = clone $valid; $bad->records = [];
+    check($run(fn()=>$bad, ['candidate'=>true,'output_file'=>'third-layer.json']) === 1
+        && !file_exists("$dir/third-layer.json") && hash_file('sha256', "$dir/first-layer.json") === $firstHash
+        && hash_file('sha256', "$dir/second-layer.json") === $secondHash
+        && $status()->state === 'stale' && $status()->stale_reason === 'failed_pull'
+        && $status()->files === ['synthetic.json','first-layer.json','second-layer.json'], 'named failure preservation');
+    echo "12 PASS named failure preserves files and status list\n";
+
 } catch (Throwable $e) {
     fwrite(STDERR, "FAIL: " . $e->getMessage() . "\n");
 } finally {
