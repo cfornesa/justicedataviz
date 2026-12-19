@@ -1,0 +1,244 @@
+{
+    "schema": "jdv-data/1",
+    "exhibit": "ice",
+    "layer": "ice_cases",
+    "updated": "2026-12-19",
+    "updated_at": "2026-12-19T09:56:41Z",
+    "source": {
+        "name": "Deportation Data Project",
+        "url": "https://deportationdata.org/data/processed/ice.html",
+        "release": "2026-08-21",
+        "route": "ddp_download",
+        "vera_commit": "dbed711a480f509d84eabb6d2594098c90463952"
+    },
+    "credit": "Government data provided by ICE, processed by the Deportation Data Project",
+    "coverage": {
+        "start": "2026-07-01",
+        "end": "2026-07-31"
+    },
+    "totals": {
+        "cases": 49571,
+        "groups_day": 31,
+        "groups_week": 5,
+        "ddp_release_total": 49571,
+        "ddp_total_source": "DDP arrests-latest.parquet, July 2026; reconciliation https://github.com/cfornesa/justicedataviz/issues/21#issuecomment-7864994002"
+    },
+    "records": [
+        {
+            "group": "day",
+            "start": "2026-07-01",
+            "end": "2026-07-01",
+            "count": 1809
+        },
+        {
+            "group": "day",
+            "start": "2026-07-02",
+            "end": "2026-07-02",
+            "count": 2005
+        },
+        {
+            "group": "day",
+            "start": "2026-07-03",
+            "end": "2026-07-03",
+            "count": 1500
+        },
+        {
+            "group": "day",
+            "start": "2026-07-04",
+            "end": "2026-07-04",
+            "count": 1053
+        },
+        {
+            "group": "day",
+            "start": "2026-07-05",
+            "end": "2026-07-05",
+            "count": 1072
+        },
+        {
+            "group": "day",
+            "start": "2026-07-06",
+            "end": "2026-07-06",
+            "count": 1541
+        },
+        {
+            "group": "day",
+            "start": "2026-07-07",
+            "end": "2026-07-07",
+            "count": 1726
+        },
+        {
+            "group": "day",
+            "start": "2026-07-08",
+            "end": "2026-07-08",
+            "count": 2185
+        },
+        {
+            "group": "day",
+            "start": "2026-07-09",
+            "end": "2026-07-09",
+            "count": 2178
+        },
+        {
+            "group": "day",
+            "start": "2026-07-10",
+            "end": "2026-07-10",
+            "count": 1886
+        },
+        {
+            "group": "day",
+            "start": "2026-07-11",
+            "end": "2026-07-11",
+            "count": 1376
+        },
+        {
+            "group": "day",
+            "start": "2026-07-12",
+            "end": "2026-07-12",
+            "count": 1123
+        },
+        {
+            "group": "day",
+            "start": "2026-07-13",
+            "end": "2026-07-13",
+            "count": 1438
+        },
+        {
+            "group": "day",
+            "start": "2026-07-14",
+            "end": "2026-07-14",
+            "count": 1712
+        },
+        {
+            "group": "day",
+            "start": "2026-07-15",
+            "end": "2026-07-15",
+            "count": 1693
+        },
+        {
+            "group": "day",
+            "start": "2026-07-16",
+            "end": "2026-07-16",
+            "count": 1747
+        },
+        {
+            "group": "day",
+            "start": "2026-07-17",
+            "end": "2026-07-17",
+            "count": 1740
+        },
+        {
+            "group": "day",
+            "start": "2026-07-18",
+            "end": "2026-07-18",
+            "count": 1345
+        },
+        {
+            "group": "day",
+            "start": "2026-07-19",
+            "end": "2026-07-19",
+            "count": 1099
+        },
+        {
+            "group": "day",
+            "start": "2026-07-20",
+            "end": "2026-07-20",
+            "count": 1496
+        },
+        {
+            "group": "day",
+            "start": "2026-07-21",
+            "end": "2026-07-21",
+            "count": 1738
+        },
+        {
+            "group": "day",
+            "start": "2026-07-22",
+            "end": "2026-07-22",
+            "count": 1773
+        },
+        {
+            "group": "day",
+            "start": "2026-07-23",
+            "end": "2026-07-23",
+            "count": 1726
+        },
+        {
+            "group": "day",
+            "start": "2026-07-24",
+            "end": "2026-07-24",
+            "count": 1486
+        },
+        {
+            "group": "day",
+            "start": "2026-07-25",
+            "end": "2026-07-25",
+            "count": 1161
+        },
+        {
+            "group": "day",
+            "start": "2026-07-26",
+            "end": "2026-07-26",
+            "count": 1165
+        },
+        {
+            "group": "day",
+            "start": "2026-07-27",
+            "end": "2026-07-27",
+            "count": 1457
+        },
+        {
+            "group": "day",
+            "start": "2026-07-28",
+            "end": "2026-07-28",
+            "count": 1924
+        },
+        {
+            "group": "day",
+            "start": "2026-07-29",
+            "end": "2026-07-29",
+            "count": 1918
+        },
+        {
+            "group": "day",
+            "start": "2026-07-30",
+            "end": "2026-07-30",
+            "count": 1856
+        },
+        {
+            "group": "day",
+            "start": "2026-07-31",
+            "end": "2026-07-31",
+            "count": 1643
+        },
+        {
+            "group": "week",
+            "start": "2026-07-01",
+            "end": "2026-07-05",
+            "count": 7439
+        },
+        {
+            "group": "week",
+            "start": "2026-07-06",
+            "end": "2026-07-12",
+            "count": 12015
+        },
+        {
+            "group": "week",
+            "start": "2026-07-13",
+            "end": "2026-07-19",
+            "count": 10774
+        },
+        {
+            "group": "week",
+            "start": "2026-07-20",
+            "end": "2026-07-26",
+            "count": 10545
+        },
+        {
+            "group": "week",
+            "start": "2026-07-27",
+            "end": "2026-07-31",
+            "count": 8798
+        }
+    ]
+}
