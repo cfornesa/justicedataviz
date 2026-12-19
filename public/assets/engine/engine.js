@@ -375,7 +375,11 @@ export async function mountExhibit(rootEl, options) {
     lens.clear();
     rootEl.dataset.windowId = '';
     rootEl.dataset.objectCount = '0';
-    wall.update({ windowTotal: 0, allTimeTotal, noDateCount });
+    wall.update({
+      windowTotal: dataFailure ? 'not stated because the data file could not be loaded.' : 0,
+      allTimeTotal,
+      noDateCount,
+    });
     showFallback(dataFailure || 'No records in the file have a valid date for a time window. Showing the record list.');
   }
 

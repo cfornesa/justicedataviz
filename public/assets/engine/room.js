@@ -135,6 +135,13 @@ export function createRoom(THREE, stage, controls, callbacks) {
   function updateLazyTextures() {
     if (!current || !textures) return;
     camera.updateMatrixWorld();
+    let maxFrameDistance = 0;
+    for (const frame of current.frames) {
+      frame.anchor.getWorldPosition(sphere.center);
+      maxFrameDistance = Math.max(maxFrameDistance, sphere.center.distanceTo(camera.position));
+    }
+    camera.far = Math.max(80, Math.ceil(maxFrameDistance + sphere.radius));
+    camera.updateProjectionMatrix();
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projection);
     current.frames.forEach((frame, index) => {
