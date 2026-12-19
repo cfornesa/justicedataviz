@@ -24,7 +24,7 @@ function validDate(value) {
 
 const builder = {
   name: (record) => text(record.name) || 'Name withheld',
-  photoUrl: (record) => safeHttpUrl(record.image_url),
+  photoUrl: (record) => record.image_cached ? new URL(record.image_cached, window.location.origin).href : safeHttpUrl(record.image_url),
   storyUrl: (record) => safeHttpUrl(record.article_url),
   plaqueFields(record) {
     const location = [text(record.city), text(record.state)].filter(Boolean).join(', ');

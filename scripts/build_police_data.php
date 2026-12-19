@@ -307,7 +307,7 @@ function jdv_read_xlsx_records(string $filePath): array
         $dateCol = $colMap['date'];
         $name = $nameCol !== null ? ($rowValues[$nameCol] ?? '') : '';
         $rawDate = $dateCol !== null ? ($rowValues[$dateCol] ?? '') : '';
-        if ($name === '' || $rawDate === '') {
+        if ($rawDate === '') {
             continue;
         }
         $dt = jdv_parse_mpv_date($rawDate);
@@ -357,7 +357,7 @@ function jdv_read_csv_records(string $filePath): array
     while (($row = fgetcsv($fh, 0, ',', '"', '\\')) !== false) {
         $name = $colMap['name'] !== null ? trim((string) ($row[$colMap['name']] ?? '')) : '';
         $rawDate = $colMap['date'] !== null ? trim((string) ($row[$colMap['date']] ?? '')) : '';
-        if ($name === '' || $rawDate === '') {
+        if ($rawDate === '') {
             continue;
         }
         $dt = jdv_parse_mpv_date($rawDate);
@@ -383,106 +383,170 @@ function jdv_read_csv_records(string $filePath): array
     return $records;
 }
 
-function jdv_build_police_data(string $source, string $outputPath): array
+// Cache only public HTTPS images. Pin the resolved address for the connection and
+// disallow redirects so a second host cannot bypass address validation.
+function jdv_cache_police_image(string $url, string $directory): ?string
+{
+    $parts = parse_url($url);
+    if (!$parts || strtolower($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
+        || isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)
+        || !function_exists('curl_init')) return null;
+    $host = trim($parts['host'], '[]');
+    $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : [];
+    if (!$ips) {
+        $dns = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($dns)) foreach ($dns as $record) {
+            if (isset($record['ip'])) $ips[] = $record['ip'];
+            if (isset($record['ipv6'])) $ips[] = $record['ipv6'];
+        }
+    }
+    if (!$ips) return null;
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) return null;
+    }
+    $body = '';
+    $ch = curl_init($url);
+    $address = str_contains($ips[0], ':') ? '[' . $ips[0] . ']' : $ips[0];
+    curl_setopt_array($ch, [
+        CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 8,
+        CURLOPT_PROXY => '', CURLOPT_RESOLVE => ["$host:443:$address"],
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$body): int {
+            if (strlen($body) + strlen($chunk) > 2 * 1024 * 1024) return 0;
+            $body .= $chunk;
+            return strlen($chunk);
+        },
+    ]);
+    $ok = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $type = strtolower(trim(explode(';', (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE))[0]));
+    $extensions = ['image/jpeg'=>'jpg', 'image/png'=>'png', 'image/webp'=>'webp'];
+    if ($ok === false || $code !== 200 || !isset($extensions[$type]) || $body === '') return null;
+    // Check the bytes as well as the declared content type.
+    $info = @getimagesizefromstring($body);
+    if (!$info || ($info['mime'] ?? '') !== $type) return null;
+    $name = sha1($url) . '.' . $extensions[$type];
+    if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) return null;
+    if (@file_put_contents("$directory/$name", $body, LOCK_EX) !== strlen($body)) return null;
+    return '/data/img/police/' . $name;
+}
+
+function jdv_police_parts(string $source, string $imageDirectory): array
 {
     ini_set('memory_limit', '256M');
-
-    $isUrl = preg_match('#^https?://#i', $source) === 1;
     $tempSource = null;
     $localPath = $source;
-
-    if ($isUrl) {
+    if (preg_match('#^https?://#i', $source)) {
         $tempSource = jdv_download_to_temp($source);
         $localPath = $tempSource;
     } elseif (!is_file($localPath) || !is_readable($localPath)) {
-        throw new RuntimeException('Source file does not exist or is not readable: ' . $localPath);
+        throw new RuntimeException('Source file does not exist or is not readable.');
     }
-
     try {
-        clearstatcache(true, $localPath);
-        if (filesize($localPath) === 0) {
-            throw new RuntimeException('Source file is empty.');
-        }
-
-        // Detect XLSX (ZIP magic bytes PK\x03\x04) vs CSV
+        if (filesize($localPath) === 0) throw new RuntimeException('Source file is empty.');
         $magic = (string) file_get_contents($localPath, false, null, 0, 4);
-        $isXlsx = str_starts_with($magic, "PK\x03\x04") || str_ends_with(strtolower($source), '.xlsx');
-
-        $allRecords = $isXlsx ? jdv_read_xlsx_records($localPath) : jdv_read_csv_records($localPath);
-        if (count($allRecords) === 0) {
-            throw new RuntimeException('No valid dated records found in source file.');
-        }
-
-        // Find maximum incident date in the source file
-        $maxDateStr = '';
-        foreach ($allRecords as $rec) {
-            if ($rec['date'] > $maxDateStr) {
-                $maxDateStr = $rec['date'];
+        $xlsx = str_starts_with($magic, "PK\x03\x04") || str_ends_with(strtolower($source), '.xlsx');
+        $all = $xlsx ? jdv_read_xlsx_records($localPath) : jdv_read_csv_records($localPath);
+        if (!$all) throw new RuntimeException('No valid dated records found in source file.');
+        $dates = array_column($all, 'date');
+        $min = min($dates);
+        $max = max($dates);
+        $last = new DateTimeImmutable($max, new DateTimeZone('UTC'));
+        $day = (int) $last->format('N');
+        $end = $day === 7 ? $last : $last->modify("-$day days");
+        $start = $end->modify('-6 days')->format('Y-m-d');
+        $end = $end->format('Y-m-d');
+        $records = array_values(array_filter($all, static fn($r) => $r['date'] >= $start && $r['date'] <= $end));
+        if (!$records) throw new RuntimeException('Zero records found for selected week.');
+        usort($records, static fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['name'], $b['name']));
+        foreach ($records as &$record) {
+            try {
+                $cached = jdv_cache_police_image($record['image_url'], $imageDirectory);
+                if ($cached !== null) $record['image_cached'] = $cached;
+            } catch (Throwable $ignored) {
+                // A failed photo never prevents publication of the source record.
             }
         }
-
-        $maxDate = new DateTimeImmutable($maxDateStr, new DateTimeZone('UTC'));
-        $isoDay = (int) $maxDate->format('N'); // 1=Mon .. 7=Sun
-        $weekEnd = ($isoDay === 7) ? $maxDate : $maxDate->modify('-' . $isoDay . ' days');
-        $weekStart = $weekEnd->modify('-6 days');
-
-        $weekStartStr = $weekStart->format('Y-m-d');
-        $weekEndStr = $weekEnd->format('Y-m-d');
-
-        $weekRecords = array_values(array_filter(
-            $allRecords,
-            static fn (array $r): bool => $r['date'] >= $weekStartStr && $r['date'] <= $weekEndStr
-        ));
-
-        if (count($weekRecords) === 0) {
-            throw new RuntimeException(sprintf('Zero records found for week %s to %s.', $weekStartStr, $weekEndStr));
-        }
-
-        // Deterministic sort: newest date first, then name
-        usort($weekRecords, static function (array $a, array $b): int {
-            $cmp = strcmp($b['date'], $a['date']);
-            return $cmp !== 0 ? $cmp : strcmp($a['name'], $b['name']);
-        });
-
-        $json = json_encode($weekRecords, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if ($json === false) {
-            throw new RuntimeException('Failed to encode records as JSON.');
-        }
-
-        $outDir = dirname($outputPath);
-        if (!is_dir($outDir) && !mkdir($outDir, 0755, true) && !is_dir($outDir)) {
-            throw new RuntimeException('Unable to create output directory: ' . $outDir);
-        }
-
-        $tmpOut = tempnam($outDir, '.police_tmp_');
-        if ($tmpOut === false) {
-            throw new RuntimeException('Unable to create temporary output file.');
-        }
-
-        $written = file_put_contents($tmpOut, $json . "\n");
-        if ($written === false || $written === 0) {
-            @unlink($tmpOut);
-            throw new RuntimeException('Failed to write JSON output.');
-        }
-
-        @chmod($tmpOut, 0644);
-        if (!rename($tmpOut, $outputPath)) {
-            @unlink($tmpOut);
-            throw new RuntimeException('Failed to atomically move JSON output into place.');
-        }
-
+        unset($record);
+        $full = $min <= '2014-01-01' && $min < $start;
         return [
-            'output' => $outputPath,
-            'count' => count($weekRecords),
-            'week_start' => $weekStartStr,
-            'week_end' => $weekEndStr,
-            'max_source_date' => $maxDateStr,
-            'total_source_rows' => count($allRecords),
+            'source'=>['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
+                'release'=>null, 'route'=>$xlsx ? 'xlsx' : 'csv', 'max_incident_date'=>$max],
+            'credit'=>'Data: Mapping Police Violence',
+            'coverage'=>['start'=>$start, 'end'=>$end],
+            'totals'=>['window'=>count($records), 'all_time'=>$full ? count($all) : null,
+                'all_time_since'=>$min, 'all_time_through'=>$max,
+                'all_time_basis'=>$full ? 'count of dated rows in the source file pulled in this run' : 'not stated: source does not establish full historical coverage'],
+            'records'=>$records,
         ];
     } finally {
-        if ($tempSource !== null && is_file($tempSource)) {
-            @unlink($tempSource);
+        if ($tempSource !== null && is_file($tempSource)) @unlink($tempSource);
+    }
+}
+
+function jdv_build_police_data(string $source, string $outputPath): array
+{
+    require_once dirname(__DIR__) . '/lib/pipeline.php';
+    $dir = dirname($outputPath);
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) throw new RuntimeException('Output directory unavailable.');
+    $lock = fopen($dir . '/.lock-police-' . sha1($outputPath), 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+        if ($lock) fclose($lock);
+        throw new RuntimeException('Police output is locked.');
+    }
+    $stage = $dir . '/.police-stage-' . bin2hex(random_bytes(10));
+    try {
+        if (!mkdir($stage, 0700)) throw new RuntimeException('Unable to stage Police output.');
+        $spec = jdv_shape('police-murders');
+        $parts = null;
+        $error = null;
+        try {
+            $parts = jdv_police_parts($source, $dir . '/img/police');
+        } catch (Throwable $e) {
+            $error = $e;
         }
+        $code = jdv_run('police-murders', $stage, $spec, static function () use ($parts, $error) {
+            if ($error) throw $error;
+            $parts['source'] = (object) $parts['source'];
+            $parts['coverage'] = (object) $parts['coverage'];
+            $parts['totals'] = (object) $parts['totals'];
+            $parts['records'] = array_map(static fn($r) => (object) $r, $parts['records']);
+            return $parts;
+        }, ['source_newest'=>$parts['source']['max_incident_date'] ?? null, 'max_age_days'=>21, 'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local']);
+        $statusPath = "$stage/status/police-murders.json";
+        if ($code !== 0) {
+            if (is_file($statusPath)) {
+                $status = (array) jdv_json(file_get_contents($statusPath));
+                $previous = jdv_status_read($dir, 'police-murders');
+                $status['last_good_at'] = $previous->last_good_at ?? null;
+                $status['source_newest'] = $previous->source_newest ?? null;
+                $status['files'] = $previous->files ?? [];
+                jdv_status_write($dir, 'police-murders', $status);
+            }
+            throw new RuntimeException($error ? $error->getMessage() : 'Police publication failed.');
+        }
+        $json = file_get_contents("$stage/police-murders.json");
+        $data = jdv_json($json);
+        $validate = static function ($o) use ($spec, $data) { jdv_validate($o, 'police-murders', $spec, $data->updated); };
+        $archive = "$dir/police-week-" . $data->coverage->start . '.json';
+        // Preserve the first published copy of each week, including its timestamp.
+        if (!is_file($archive)) jdv_atomic($archive, $json, $validate);
+        jdv_atomic($outputPath, $json, $validate);
+        $status = (array) jdv_json(file_get_contents($statusPath));
+        $status['files'] = [basename($outputPath), basename($archive)];
+        jdv_status_write($dir, 'police-murders', $status);
+        return ['output'=>$outputPath, 'count'=>$data->totals->window, 'week_start'=>$data->coverage->start,
+            'week_end'=>$data->coverage->end, 'max_source_date'=>$data->source->max_incident_date,
+            'total_source_rows'=>$data->totals->all_time, 'envelope'=>$data];
+    } finally {
+        foreach (["$stage/police-murders.json", "$stage/.lock-police-murders", "$stage/status/police-murders.json"] as $file) {
+            if (is_file($file)) @unlink($file);
+        }
+        @rmdir("$stage/status");
+        @rmdir($stage);
+        flock($lock, LOCK_UN);
+        fclose($lock);
+        // Keep the lock inode stable for concurrent cron invocations.
     }
 }
 
