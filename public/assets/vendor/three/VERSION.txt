@@ -1,0 +1,4 @@
+Package: three@0.170.0
+Source: https://registry.npmjs.org/three/-/three-0.170.0.tgz (package/build/three.module.min.js)
+SHA-256: 08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7
+License: MIT (LICENSE-three.txt)
