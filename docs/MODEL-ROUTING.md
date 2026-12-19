@@ -15,7 +15,7 @@ The unit is the prompt, not the phase. Every prompt or starter states at the top
 | Main implementation: PHP shell, table, pipeline, exhibit pages | OpenCode Go | GLM-5.3 (`opencode-go/glm-5.3`; Go lineup checked Dec 17, 2026; picker presence verified by the owner Dec 18, 2026) | Build agent, Default variant (High is reserved for hard runs; the Go plan's shared monthly usage cap is the binding budget) | The promotion lane: scope beyond small edits is earned here. |
 | Hardest single runs: Three.js engine, ICE aggregation | OpenCode Go | Kimi K3.1 Pro (`opencode-go/kimi-k3.1-pro`) | Standard | One run, one deliverable. |
 | Fast small edits | OpenCode Go | DeepSeek V4.1 Flash (`opencode-go/deepseek-v4.1-flash`) | Standard | Small, named scope only. |
-| Tests, data validation, pipeline first drafts | Mistral Vibe | Mistral Medium (current) | Local, tight permissions | No broad shell access. No secrets in its workspace. |
+| Tests, data validation, pipeline first drafts | Mistral Vibe | mistral-medium-3.5 (exact picker entry, verified Dec 18, 2026) | Local, tight permissions, effort slider at Medium (High reserved for hard runs) | No broad shell access. No secrets in its workspace. |
 | Review, second opinion per slice | OpenCode Go | Claude Haiku 5.5 (Go lineup) | Standard | One pass per slice, before merge. |
 | Merging, tip verification, cutover | Codex | GPT Luna class | Medium | Merges only. No feature code unless the exit rule fires. |
 
