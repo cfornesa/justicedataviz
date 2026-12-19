@@ -134,3 +134,7 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+public/data/status/*.json
+public/data/.lock-*
+public/data/.tmp-*
