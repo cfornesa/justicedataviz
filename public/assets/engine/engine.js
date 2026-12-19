@@ -21,9 +21,9 @@ import { createCountWall } from './wall.js';
  * Data is a bare record array or { records: [...], totals: { all_time: integer } }.
  * Exhibits differ by data file, object builder, and room dressing only.
  *
- * Test hooks: window.JDV_ENGINE exposes getState(), setWindow(window, { records }),
- * and getObjectScreenPoint(index). The optional records array is an in-memory test
- * bypass; otherwise setWindow filters the already-fetched file without refetching.
+ * Test hooks: window.JDV_ENGINE exposes getState(), setWindow(window, { records, totals }),
+ * and getObjectScreenPoint(index). The optional records array and totals object are an
+ * in-memory test bypass; otherwise setWindow filters the fetched file without refetching.
  * The root carries data-object-count and data-window-id.
  *
  * Performance caps: 300 objects per room; renderer pixel ratio 2; only the chosen
@@ -260,8 +260,11 @@ export async function mountExhibit(rootEl, options) {
         fallback,
       };
     },
-    setWindow(window, { records } = {}) {
+    setWindow(window, { records, totals } = {}) {
       if (Array.isArray(records)) activeRecords = records;
+      if (totals !== undefined) {
+        allTimeTotal = Number.isInteger(totals?.all_time) ? totals.all_time : null;
+      }
       plaque.close();
       room?.clearWindow();
       objectCount = 0;

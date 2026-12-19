@@ -117,6 +117,7 @@ export function createTextureManager(THREE, frames, builder) {
       let settled = false;
       entry.settle = resolve;
       entry.image = image;
+      image.crossOrigin = 'anonymous';
       image.referrerPolicy = 'no-referrer';
       image.decoding = 'async';
 
