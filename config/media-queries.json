@@ -1,0 +1,10 @@
+{
+  "window_days": 30,
+  "platforms": ["google_news", "reddit"],
+  "topics": [
+    {"id": "palestinian", "label": "Palestinian", "terms": ["Gaza", "Palestine"]},
+    {"id": "rohingya", "label": "Rohingya", "terms": ["Rohingya"]},
+    {"id": "darfurian", "label": "Darfurian", "terms": ["Darfur"]},
+    {"id": "kivutian", "label": "Kivutian", "terms": ["Kivu"]}
+  ]
+}
