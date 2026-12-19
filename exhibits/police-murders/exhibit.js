@@ -92,12 +92,28 @@ async function showEngineImportFallback(root) {
 const root = document.getElementById('exhibit-root');
 if (root) {
   try {
-    const { mountExhibit } = await import('/assets/engine/engine.js?v=1.0.0');
+    const { mountExhibit } = await import('/assets/engine/engine.js?v=1.1.0');
     await mountExhibit(root, {
       exhibit: {
         slug: root.dataset.slug,
         dataPath: root.dataset.dataPath,
         embed: root.dataset.embed === '1',
+      },
+      controls: {
+        screenshot: {
+          slug: 'police-murders',
+          title: 'Police Murders — The Memorial Gallery',
+          sourceCredit: 'Data: Mapping Police Violence',
+          siteUrl: 'https://justicedataviz.com',
+        },
+        fullscreen: true,
+        downloads: [
+          {
+            label: 'Window data (JSON)',
+            url: root.dataset.dataPath,
+            filename: 'police-latest-week.json',
+          },
+        ],
       },
       resolveWindows,
       fields: {

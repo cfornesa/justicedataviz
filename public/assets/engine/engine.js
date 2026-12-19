@@ -2,6 +2,7 @@ import { createRoom, registerObjectType } from './room.js';
 import { createLens } from './lens.js';
 import { createPlaque } from './plaque.js';
 import { createCountWall } from './wall.js';
+import { createControls } from './controls.js';
 
 /**
  * Shared Justice Data Viz exhibit engine.
@@ -12,6 +13,11 @@ import { createCountWall } from './wall.js';
  *   resolveWindows(records) -> [{ id, label, start, end }],
  *   fields: { date: 'date', id: (record, index) => ... },
  *   objectType: 'framedCard',
+ *   controls: {
+ *     screenshot: { slug, title, sourceCredit, siteUrl },
+ *     fullscreen: true,
+ *     downloads: [{ label, url, filename }]
+ *   },
  *   builder: {
  *     name(record), photoUrl(record), storyUrl(record),
  *     plaqueFields(record) -> [[label, value], ...],
@@ -22,9 +28,10 @@ import { createCountWall } from './wall.js';
  * Exhibits differ by data file, object builder, and room dressing only.
  *
  * Test hooks: window.JDV_ENGINE exposes getState(), setWindow(window, { records, totals }),
- * and getObjectScreenPoint(index). The optional records array and totals object are an
- * in-memory test bypass; otherwise setWindow filters the fetched file without refetching.
- * The root carries data-object-count and data-window-id.
+ * getObjectScreenPoint(index), and capture() -> Promise<PNG Blob>. getState() includes
+ * selectedFrame and controls ({ screenshot, download, fullscreen } visibility). The optional
+ * records array and totals object are an in-memory test bypass; otherwise setWindow filters
+ * the fetched file without refetching. The root carries data-object-count and data-window-id.
  *
  * Performance caps: 300 objects per room; renderer pixel ratio 2; only the chosen
  * window is built; borders are instanced; photo/name textures load once, only for
@@ -32,7 +39,7 @@ import { createCountWall } from './wall.js';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.0.0';
+const ENGINE_VERSION = '1.1.0';
 const OBJECT_CAP = 300;
 
 export { registerObjectType };
@@ -85,7 +92,7 @@ function createShell(root) {
   wallMount.className = 'jdv-wall-mount';
   const hint = document.createElement('span');
   hint.className = 'jdv-hint';
-  hint.textContent = 'Drag to look · Tap a frame or the floor · Arrow keys navigate';
+  hint.textContent = 'Drag to look · Tap a frame or the floor · Arrows navigate · [ ] select · Enter opens';
   hud.append(lensMount, wallMount, hint);
 
   const controlsElement = document.createElement('nav');
@@ -188,6 +195,8 @@ export async function mountExhibit(rootEl, options) {
   let objectCount = 0;
   let fallback = 'Loading exhibit…';
   let room = null;
+  let actionControls = null;
+  let selectedFrame = null;
   let roomFailure = '';
   let dataFailure = '';
 
@@ -230,6 +239,7 @@ export async function mountExhibit(rootEl, options) {
     ui.loading.hidden = true;
     ui.stage.hidden = true;
     ui.controlsElement.hidden = true;
+    actionControls?.setFallback(true);
     ui.fallback.hidden = false;
     ui.reason.textContent = reason;
     renderRecordList();
@@ -241,6 +251,7 @@ export async function mountExhibit(rootEl, options) {
     ui.fallback.hidden = true;
     ui.stage.hidden = false;
     ui.controlsElement.hidden = false;
+    actionControls?.setFallback(false);
     room?.resize();
   }
 
@@ -250,6 +261,10 @@ export async function mountExhibit(rootEl, options) {
         windowId: currentWindow?.id ?? null,
         windowLabel: currentWindow?.label ?? null,
         objectCount,
+        selectedFrame,
+        controls: actionControls
+          ? actionControls.getState()
+          : { screenshot: false, download: false, fullscreen: false },
         windowTotal: currentWindowRecords.length,
         allTimeTotal,
         noDateCount,
@@ -269,6 +284,7 @@ export async function mountExhibit(rootEl, options) {
       room?.clearWindow();
       objectCount = 0;
       currentWindowRecords = [];
+      selectedFrame = null;
       noDateCount = activeRecords.filter((record) => !validDate(record?.[options.fields.date])).length;
       rootEl.dataset.objectCount = '0';
 
@@ -288,6 +304,7 @@ export async function mountExhibit(rootEl, options) {
         const date = record?.[options.fields.date];
         return validDate(date) && date >= currentWindow.start && date <= currentWindow.end;
       });
+      selectedFrame = currentWindowRecords.length > 0 ? 0 : null;
       wall.update({ windowTotal: currentWindowRecords.length, allTimeTotal, noDateCount });
 
       if (dataFailure) {
@@ -311,6 +328,11 @@ export async function mountExhibit(rootEl, options) {
       }
       return api.getState();
     },
+    capture() {
+      return actionControls
+        ? actionControls.capture()
+        : Promise.reject(new Error('Screenshot capture is not available.'));
+    },
     getObjectScreenPoint(index) {
       return room && !fallback ? room.getObjectScreenPoint(index) : null;
     },
@@ -319,6 +341,7 @@ export async function mountExhibit(rootEl, options) {
   function openFrame(index) {
     const record = currentWindowRecords[index];
     if (!record) return;
+    selectedFrame = index;
     plaque.open(record, index, options.builder);
     room.loadPhoto(index).then((image) => {
       const state = plaque.getState();
@@ -326,6 +349,22 @@ export async function mountExhibit(rootEl, options) {
         plaque.setPhoto(image, options.builder.name(record));
       }
     });
+  }
+
+  function cycleFrame(direction) {
+    if (!room || fallback) return '';
+    const count = room.getFrameCount();
+    if (!count) return '';
+    const current = selectedFrame === null ? (direction > 0 ? -1 : 0) : selectedFrame;
+    selectedFrame = (current + direction + count) % count;
+    room.moveToFrame(selectedFrame);
+    return text(options.builder.name(currentWindowRecords[selectedFrame])) || 'Name withheld';
+  }
+
+  function openSelectedFrame() {
+    if (!room || fallback || selectedFrame === null) return;
+    room.moveToFrame(selectedFrame);
+    openFrame(selectedFrame);
   }
 
   try {
@@ -360,6 +399,18 @@ export async function mountExhibit(rootEl, options) {
     }
   }
 
+  actionControls = createControls(ui.hud, rootEl, options.controls, {
+    canvas: room?.canvas ?? null,
+    hasRoom: () => Boolean(room),
+    getWindow: () => currentWindow,
+    capture: () => room
+      ? room.capture()
+      : Promise.reject(new Error('The 3D room is not available to capture.')),
+    onFullscreenChange: () => room?.resize(),
+    onCycleFrame: cycleFrame,
+    onOpenFrame: openSelectedFrame,
+  });
+
   let windows = [];
   if (!dataFailure) {
     try {
@@ -387,6 +438,9 @@ export async function mountExhibit(rootEl, options) {
   }
 
   window.JDV_ENGINE = api;
-  window.addEventListener('beforeunload', () => room?.dispose(), { once: true });
+  window.addEventListener('beforeunload', () => {
+    actionControls?.dispose();
+    room?.dispose();
+  }, { once: true });
   return api;
 }

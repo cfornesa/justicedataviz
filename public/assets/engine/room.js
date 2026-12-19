@@ -98,7 +98,7 @@ export function createRoom(THREE, stage, controls, callbacks) {
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute(
     'aria-label',
-    'Interactive exhibit room. Drag to look, tap a frame or the floor to move, and use arrow keys to navigate.',
+    'Interactive exhibit room. Drag to look, tap to move, use arrow keys to navigate, bracket keys to select a frame, and Enter to open its plaque.',
   );
   stage.appendChild(renderer.domElement);
 
@@ -230,6 +230,7 @@ export function createRoom(THREE, stage, controls, callbacks) {
   animationFrame = requestAnimationFrame(animate);
 
   return {
+    canvas: renderer.domElement,
     build(records, objectType, builder) {
       clearWindow();
       const factory = objectTypes.get(objectType);
@@ -243,6 +244,31 @@ export function createRoom(THREE, stage, controls, callbacks) {
     clearWindow,
     loadPhoto(index) {
       return textures ? textures.loadPlaqueImage(index) : Promise.resolve(null);
+    },
+    getFrameCount() {
+      return current ? current.frames.length : 0;
+    },
+    moveToFrame(index) {
+      if (!active || !current?.frames[index]) return false;
+      rig.moveToFrame(current.frames[index].anchor);
+      return true;
+    },
+    capture() {
+      return new Promise((resolve, reject) => {
+        if (!active || !current) {
+          reject(new Error('The 3D room is not available to capture.'));
+          return;
+        }
+        try {
+          renderer.render(scene, camera);
+          renderer.domElement.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('The browser could not read the 3D canvas.'));
+          }, 'image/png');
+        } catch (error) {
+          reject(error);
+        }
+      });
     },
     getObjectScreenPoint(index) {
       if (!current || !current.frames[index] || !active) return null;
