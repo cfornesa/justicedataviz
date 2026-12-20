@@ -539,10 +539,10 @@ function jdv_police_plain(array $exhibit): string
         if (!is_string($room) || !in_array($room, $meta['approved_weeks'], true)) {
             return $list . '<p>' . ($meta['approved_weeks'] ? 'This room is not approved or does not exist' : 'No approved room yet') . '</p>';
         }
-        if (!isset($params['from']) && !isset($params['to'])) {
-            $params['from'] = $room;
-            $params['to'] = (new DateTimeImmutable($room))->modify('+6 days')->format('Y-m-d');
-        }
+        $params = [
+            'from' => $room,
+            'to' => (new DateTimeImmutable($room))->modify('+6 days')->format('Y-m-d'),
+        ];
     }
     // Empty optional form controls represent an unset filter.
     foreach (['from','to','age_min','age_max'] as $key) {
