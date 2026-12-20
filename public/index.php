@@ -450,6 +450,57 @@ HTML;
     exit;
 }
 
+/** @return array{entries: array, selected: ?array, path: ?string, message: string} */
+function jdv_police_rooms(): array
+{
+    $entries = jdv_read_exhibit_json('/data/police-rooms.json') ?? [];
+    $entries = array_values(array_filter($entries, static function ($entry): bool {
+        return is_array($entry)
+            && is_string($entry['week_start'] ?? null)
+            && preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $entry['week_start']) === 1
+            && is_string($entry['week_end'] ?? null)
+            && preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $entry['week_end']) === 1
+            && ($entry['file'] ?? null) === 'police-week-' . $entry['week_start'] . '.json';
+    }));
+    usort($entries, static fn ($a, $b) => strcmp($b['week_start'], $a['week_start']));
+    $selected = null;
+    $requested = array_key_exists('room', $_GET);
+    $room = $_GET['room'] ?? null;
+    if (!$requested) {
+        $selected = $entries[0] ?? null;
+    } elseif (is_string($room) && preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $room) === 1) {
+        foreach ($entries as $entry) {
+            if ($entry['week_start'] === $room) {
+                $selected = $entry;
+                break;
+            }
+        }
+    }
+    $path = $selected === null ? null : ($requested ? '/data/' . $selected['file'] : '/data/police-latest-week.json');
+    $message = $entries === [] ? 'No approved room yet' : 'This room is not approved or does not exist';
+    return compact('entries', 'selected', 'path', 'message');
+}
+
+function jdv_police_room_list(array $entries): string
+{
+    if ($entries === []) return '';
+    $html = '<nav aria-label="Approved rooms"><h2>Approved rooms</h2>';
+    $month = '';
+    foreach ($entries as $entry) {
+        $next = substr($entry['week_start'], 0, 7);
+        if ($next !== $month) {
+            if ($month !== '') $html .= '</ul>';
+            $month = $next;
+            $html .= '<h3>' . jdv_escape($month) . '</h3><ul>';
+        }
+        $start = jdv_escape($entry['week_start']);
+        $end = jdv_escape($entry['week_end']);
+        $count = jdv_escape((string) ($entry['count'] ?? ''));
+        $html .= '<li><a href="?view=plain&amp;room=' . $start . '">' . $start . ' to ' . $end . ' · ' . $count . ' records</a></li>';
+    }
+    return $html . '</ul></nav>';
+}
+
 /**
  * @param array<string, mixed> $exhibit
  * @param array<string, string> $honestyNotes
@@ -489,7 +540,7 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
         $honestyBlock = '<p class="plain-view-note"><strong>Honesty notes:</strong> ' . $honestyEsc . '</p>';
     }
 
-    if ($dataPath === '') {
+    if ($dataPath === '' && $slug !== 'police-murders') {
         $mainBody = <<<HTML
     <div class="plain-pending-shell">
       <section class="plain-pending-card" aria-label="Data build pending">
@@ -501,8 +552,16 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
     </div>
 HTML;
     } else {
-        $records = jdv_read_exhibit_json($dataPath);
-        if ($records === null) {
+        $roomList = '';
+        $police = $slug === 'police-murders' ? jdv_police_rooms() : null;
+        if ($police !== null) {
+            $roomList = jdv_police_room_list($police['entries']);
+            $dataPath = $police['path'] ?? '';
+        }
+        $records = $dataPath !== '' ? jdv_read_exhibit_json($dataPath) : null;
+        if ($police !== null && $police['selected'] === null) {
+            $mainBody = $roomList . '<p>' . jdv_escape($police['message']) . '</p>';
+        } elseif ($records === null) {
             $mainBody = <<<HTML
     <div class="plain-pending-shell">
       <section class="plain-pending-card" aria-label="Data unavailable">
@@ -568,7 +627,7 @@ HTML;
 HTML;
             }
 
-            $mainBody = <<<HTML
+            $mainBody = $roomList . <<<HTML
     <div class="plain-view">
       <div class="plain-view-summary">
         <strong>{$countLabel}</strong>
@@ -714,7 +773,8 @@ $sourceNameEsc = jdv_escape((string) $exhibit['source_name']);
 $sourceUrlSafe = jdv_safe_url((string) $exhibit['source_url']);
 $sourceUrlEsc = jdv_escape($sourceUrlSafe);
 $creditLineEsc = jdv_escape((string) $exhibit['credit_line']);
-$dataPathSafe = jdv_safe_url((string) $exhibit['data_path']);
+$policeRoom = $slug === 'police-murders' ? jdv_police_rooms() : null;
+$dataPathSafe = $policeRoom !== null ? ($policeRoom['path'] ?? '') : jdv_safe_url((string) $exhibit['data_path']);
 $dataPathEsc = jdv_escape($dataPathSafe);
 $updatedRaw = (string) $exhibit['updated_at'];
 $updatedIsoEsc = jdv_escape($updatedRaw);

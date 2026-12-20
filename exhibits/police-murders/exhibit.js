@@ -24,7 +24,7 @@ function validDate(value) {
 
 const builder = {
   name: (record) => text(record.name) || 'Name withheld',
-  photoUrl: (record) => record.image_cached ? new URL(record.image_cached, window.location.origin).href : safeHttpUrl(record.image_url),
+  photoUrl: (record) => typeof record.image_cached === 'string' && /^\/data\/img\/police\/[a-f0-9]+\.(?:jpe?g|png|webp)$/i.test(record.image_cached) ? new URL(record.image_cached, window.location.origin).href : '',
   storyUrl: (record) => safeHttpUrl(record.article_url),
   plaqueFields(record) {
     const location = [text(record.city), text(record.state)].filter(Boolean).join(', ');
@@ -89,41 +89,84 @@ async function showEngineImportFallback(root) {
   }
 }
 
+function approvedEntries(payload) {
+  const records = Array.isArray(payload) ? payload : payload?.records;
+  if (!Array.isArray(records)) return [];
+  return records.filter((entry) => entry && validDate(entry.week_start) && validDate(entry.week_end)
+    && entry.file === `police-week-${entry.week_start}.json`)
+    .sort((a, b) => b.week_start.localeCompare(a.week_start));
+}
+
+function renderRoomList(entries) {
+  const list = document.getElementById('pm-room-list');
+  if (!list) return;
+  list.replaceChildren();
+  for (const entry of entries) {
+    const month = entry.week_start.slice(0, 7);
+    let group = list.lastElementChild;
+    if (!group || group.dataset.month !== month) {
+      group = document.createElement('section');
+      group.dataset.month = month;
+      const heading = document.createElement('h3');
+      heading.textContent = month;
+      group.appendChild(heading);
+      list.appendChild(group);
+    }
+    const link = document.createElement('a');
+    link.href = `?room=${encodeURIComponent(entry.week_start)}`;
+    link.textContent = `${entry.week_start} to ${entry.week_end} · ${entry.count} records`;
+    group.appendChild(link);
+  }
+}
+
 const root = document.getElementById('exhibit-root');
 if (root) {
+  const dressing = root.querySelector('.pm-room-dressing');
+  const state = document.getElementById('pm-room-state');
+  let entries = [];
   try {
-    const { mountExhibit } = await import('/assets/engine/engine.js?v=1.1.0');
-    await mountExhibit(root, {
-      exhibit: {
-        slug: root.dataset.slug,
-        dataPath: root.dataset.dataPath,
-        embed: root.dataset.embed === '1',
-      },
-      controls: {
-        screenshot: {
-          slug: 'police-murders',
-          title: 'Police Murders — The Memorial Gallery',
-          sourceCredit: 'Data: Mapping Police Violence',
-          siteUrl: 'https://justicedataviz.com',
-        },
-        fullscreen: true,
-        downloads: [
-          {
-            label: 'Window data (JSON)',
-            url: root.dataset.dataPath,
-            filename: 'police-latest-week.json',
-          },
-        ],
-      },
-      resolveWindows,
-      fields: {
-        date: 'date',
-        id: (record, index) => `${text(record.date)}:${index}`,
-      },
-      objectType: 'framedCard',
-      builder,
-    });
+    const response = await fetch('/data/police-rooms.json', { cache: 'no-cache' });
+    if (response.ok) entries = approvedEntries(await response.json());
   } catch {
-    await showEngineImportFallback(root);
+    // An unavailable index has no approved rooms to display.
+  }
+  renderRoomList(entries);
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get('room');
+  const selected = requested === null ? entries[0]
+    : validDate(requested) ? entries.find((entry) => entry.week_start === requested) : null;
+  if (!entries.length || !selected) {
+    if (state) state.textContent = !entries.length ? 'No approved room yet' : 'This room is not approved or does not exist';
+  } else {
+    const dataPath = requested === null ? '/data/police-latest-week.json' : '/data/' + selected.file;
+    root.dataset.dataPath = dataPath;
+    if (dressing) dressing.textContent = `${selected.week_start} to ${selected.week_end} · Approved ${text(selected.approved_at)}`;
+    const plain = root.querySelector('[data-jdv-plain-link]');
+    if (plain && requested !== null) plain.href = `/police-murders?view=plain&room=${encodeURIComponent(selected.week_start)}`;
+    try {
+      const { mountExhibit } = await import('/assets/engine/engine.js?v=1.1.0');
+      await mountExhibit(root, {
+        exhibit: { slug: root.dataset.slug, dataPath, embed: root.dataset.embed === '1' },
+        controls: {
+          screenshot: {
+            slug: 'police-murders',
+            title: 'Police Murders — The Memorial Gallery',
+            sourceCredit: 'Data: Mapping Police Violence',
+            siteUrl: 'https://justicedataviz.com',
+          },
+          fullscreen: true,
+          downloads: [{ label: 'Window data (JSON)', url: dataPath, filename: selected.file }],
+        },
+        resolveWindows,
+        fields: {
+          date: 'date',
+          id: (record, index) => `${text(record.date)}:${index}`,
+        },
+        objectType: 'framedCard',
+        builder,
+      });
+    } catch {
+      await showEngineImportFallback(root);
+    }
   }
 }

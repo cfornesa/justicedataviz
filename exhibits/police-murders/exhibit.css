@@ -1,6 +1,11 @@
 .pm-room-dressing {
   position: absolute;
-  inset: 0;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: #141922;
+  color: #eef1f5;
+  font-size: 0.85rem;
   z-index: 2;
   pointer-events: none;
   border: 1px solid rgba(255, 255, 255, 0.04);
@@ -66,4 +71,27 @@
   .pm-plain-view {
     bottom: 6.75rem;
   }
+}
+
+.pm-room-menu {
+  position: absolute;
+  top: 3.5rem;
+  left: 0.75rem;
+  z-index: 8;
+  max-height: 45vh;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+  background: #141922;
+  color: #eef1f5;
+}
+.pm-room-menu a {
+  display: block;
+  color: #8bb8ff;
+  padding: 0.3rem 0;
+}
+.pm-room-menu h3 { font-size: 1rem; margin: 0.5rem 0; }
+#pm-room-state:not(:empty) {
+  padding: 3rem 1rem;
+  color: #eef1f5;
+  background: #0c1017;
 }
