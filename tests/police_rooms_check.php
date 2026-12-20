@@ -43,10 +43,12 @@ try {
         ['week_start'=>'2026-08-03','week_end'=>'2026-08-09','file'=>'police-week-2026-08-03.json','count'=>2,'approved_at'=>'2026-08-20T00:00:00Z'],
         ['week_start'=>'2026-09-07','week_end'=>'2026-09-13','file'=>'police-week-2026-09-07.json','count'=>1,'approved_at'=>'2026-09-20T00:00:00Z'],
     ];
-    writeJson("$data/police-rooms.json", ['records'=>$entries]);
     writeJson("$data/police-week-2026-08-03.json", ['records'=>[['name'=>'Fixture A'],['name'=>'Fixture B']]]);
     writeJson("$data/police-week-2026-09-07.json", ['records'=>[['name'=>'Fixture C']]]);
     writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Fixture C']]]);
+    foreach ($entries as &$entry) $entry['sha256'] = hash_file('sha256', "$data/" . $entry['file']);
+    unset($entry);
+    writeJson("$data/police-rooms.json", ['records'=>$entries]);
     writeJson("$data/police-week-2026-08-10.json", ['records'=>[['name'=>'Unapproved fixture']]]);
     $html = render('view=plain&room=2026-08-10');
     check(str_contains($html, 'This room is not approved or does not exist') && !str_contains($html, 'Unapproved fixture'), '1 unindexed room refused');
@@ -85,19 +87,29 @@ async function run(search, index, expected, message) {
   const root = {dataset:{slug:'police-murders'}, querySelector: () => dressing};
   const document = {getElementById: id => id === 'exhibit-root' ? root : id === 'pm-room-state' ? state : null};
   let mounted;
+  const bytes = Buffer.from(JSON.stringify({records:[{name:'Fixture C'}]}));
   const context = {document, window:{location:{search}}, URL, URLSearchParams,
-    fetch: async path => { calls.push(path); return {ok:!!index, json:async () => index}; },
+    crypto:require('node:crypto').webcrypto, Uint8Array,
+    fetch: async path => { calls.push(path); if (path === '/data/police-rooms.json') return {ok:!!index, json:async () => index};
+      return {ok:!!index && !index.missing, arrayBuffer:async () => bytes}; },
     loadEngine: async () => ({mountExhibit:async (_root, options) => { mounted = options.exhibit.dataPath; }})};
   await vm.runInNewContext('(async () => {' + src + '})()', context);
-  if (calls.join() !== '/data/police-rooms.json' || mounted !== expected || (message && state.textContent !== message))
+  if (calls[0] !== '/data/police-rooms.json' || mounted !== expected || (message && state.textContent !== message))
     throw Error(JSON.stringify({search,calls,mounted,state}));
 }
 (async () => {
   await run('', null, undefined, 'No approved room yet');
   for (const value of ['2026-08-10','../x','2026-8-1','<script>'])
     await run('?room=' + encodeURIComponent(value), entries, undefined, 'This room is not approved or does not exist');
-  await run('', entries, '/data/police-latest-week.json');
-  await run('?room=2026-08-03', entries, '/data/police-week-2026-08-03.json');
+  const hash = require('node:crypto').createHash('sha256').update(JSON.stringify({records:[{name:'Fixture C'}]})).digest('hex');
+  const good = {records:entries.records.map(e => ({...e, sha256:hash}))};
+  await run('', good, '/data/police-latest-week.json');
+  await run('?room=2026-08-03', good, '/data/police-week-2026-08-03.json');
+  const bad = {records:good.records.map(e => ({...e, sha256:'0'.repeat(64)}))};
+  await run('', bad, undefined, 'This room is not approved or does not exist');
+  await run('?room=2026-08-03', bad, undefined, 'This room is not approved or does not exist');
+  await run('', {...good, missing:true}, undefined, 'This room is not approved or does not exist');
+  await run('?room=2026-08-03', {...good, missing:true}, undefined, 'This room is not approved or does not exist');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 NODE;
     $out = []; $exit = 0;
@@ -105,6 +117,25 @@ NODE;
         . escapeshellarg("$root/exhibits/police-murders/exhibit.js") . ' '
         . escapeshellarg(json_encode(['records'=>$entries], JSON_THROW_ON_ERROR)) . ' 2>&1', $out, $exit);
     check($exit === 0, '1–3 adapter selection and fetch isolation ' . implode(' ', $out));
+    $badEntries = $entries;
+    $badEntries[0]['sha256'] = str_repeat('0', 64);
+    writeJson("$data/police-rooms.json", ['records'=>$badEntries]);
+    $html = render('view=plain&room=2026-08-03');
+    check(str_contains($html, 'This room is not approved or does not exist') && !str_contains($html, 'Fixture A'), 'wrong hash refused');
+    unlink("$data/police-week-2026-09-07.json");
+    writeJson("$data/police-rooms.json", ['records'=>$entries]);
+    foreach (['view=plain', 'view=plain&room=2026-09-07'] as $query) {
+        $html = render($query);
+        check(str_contains($html, 'This room is not approved or does not exist') && !str_contains($html, 'Fixture C'), 'missing room refused');
+    }
+    writeJson("$data/police-week-2026-09-07.json", ['records'=>[['name'=>'Fixture C']]]);
+    writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Forged latest']]]);
+    $html = render('view=plain');
+    check(str_contains($html, 'This room is not approved or does not exist') && !str_contains($html, 'Forged latest'), 'wrong latest hash refused');
+    unlink("$data/police-latest-week.json");
+    $html = render('view=plain');
+    check(str_contains($html, 'This room is not approved or does not exist') && !str_contains($html, 'Fixture C'), 'missing latest refused');
+    writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Fixture C']]]);
     $html = render('view=plain&room=2026-08-03');
     check(!preg_match('/date_of_birth|birth.date|date of birth/i', $html), '7 no birth field in rendered Plain View');
     $base = '9d7437e433c3d88fb0559ada6a895a276d5c08bc';

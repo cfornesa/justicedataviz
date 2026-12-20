@@ -450,6 +450,16 @@ HTML;
     exit;
 }
 
+function jdv_police_room_verified(string $file, array $entry): bool
+{
+    $hash = $entry['sha256'] ?? null;
+    $path = realpath(__DIR__ . '/data/' . $file);
+    $root = realpath(__DIR__ . '/data');
+    return is_string($hash) && preg_match('/\A[a-f0-9]{64}\z/', $hash) === 1
+        && $root !== false && $path !== false && str_starts_with($path, $root . DIRECTORY_SEPARATOR)
+        && is_file($path) && is_readable($path) && hash_file('sha256', $path) === $hash;
+}
+
 /** @return array{entries: array, selected: ?array, path: ?string, message: string} */
 function jdv_police_rooms(): array
 {
@@ -478,6 +488,12 @@ function jdv_police_rooms(): array
     }
     $path = $selected === null ? null : ($requested ? '/data/' . $selected['file'] : '/data/police-latest-week.json');
     $message = $entries === [] ? 'No approved room yet' : 'This room is not approved or does not exist';
+    $entries = array_values(array_filter($entries, static fn ($entry) => jdv_police_room_verified($entry['file'], $entry)));
+    if ($selected !== null && (!in_array($selected, $entries, true)
+        || (!$requested && !jdv_police_room_verified('police-latest-week.json', $selected)))) {
+        $selected = null;
+        $path = null;
+    }
     return compact('entries', 'selected', 'path', 'message');
 }
 
