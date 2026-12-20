@@ -25,6 +25,7 @@
             "race": "Hispanic",
             "gender": "Male",
             "image_url": "",
+            "date": "2026-08-16",
             "city": "Mission",
             "state": "TX",
             "officers": "",
@@ -67,7 +68,7 @@
             "article_url": "https://patch.com/new-york/lower-east-side-chinatown/amp/34652782/nypd-officers-shoot-and-kill-man-armed-with-butcher-knife"
         },
         {
-            "name": "Francisco Aparicio-Mu\u00f1oz",
+            "name": "Francisco Aparicio-Muñoz",
             "age": "Unknown",
             "race": "Hispanic",
             "gender": "Male",
@@ -101,7 +102,7 @@
             "state": "OH",
             "officers": "",
             "article_url": "https://www.fox19.com/2026/08/16/cincinnati-police-shoot-kill-suspect-after-abduction-chase-into-green-township/",
-            "image_cached": "/data/img/EXTERNAL/malicious.jpg"
+            "image_cached": "/data/img/police/c844c8ea3f433feeb82c43461a64ae9ccb026501.jpg"
         },
         {
             "name": "Lorenzo Gray",
@@ -267,5 +268,5 @@
     "layer": "weekly_window",
     "updated": "2026-12-19",
     "updated_at": "2026-12-19T09:13:27Z",
-    "content_sha256": "311ef04bd522bf58647d9cb6455f57418332d82ea47967e7187d657fc65a1bbb"
+    "content_sha256": "24602bf6ee74622c5013e4cf01109dd29452efdb4ce7474e70997e1a386c2d44"
 }

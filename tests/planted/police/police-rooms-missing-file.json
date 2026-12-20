@@ -20,10 +20,10 @@
     },
     "records": [
         {
-            "week_start": "2026-08-10",
-            "week_end": "2026-08-16",
+            "week_start": "2026-08-17",
+            "week_end": "2026-08-23",
             "month": "2026-08",
-            "file": "police-week-2026-08-10.json",
+            "file": "police-week-2026-08-17.json",
             "count": 20,
             "sha256": "03c5d4a09102d81629cafe563f41f8fce6f629334d184381a3905e59c14a2fa5",
             "pull_sha256": "5e2f0262dd4d79d5e0dfdce8f360ff08b392c77348960d2d734f70e636568a9f",

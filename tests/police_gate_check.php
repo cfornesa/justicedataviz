@@ -551,6 +551,80 @@ function run_all_checks(): array
         }
         $results[] = $check;
 
+        // CHECK 11: Exercise every planted fixture, including the valid reference room.
+        $check = ['id' => 11, 'name' => 'Planted Police fixtures', 'status' => 'FAIL', 'defect' => null];
+        try {
+            $expected = [
+                'police-rooms-bad-hash.json' => 'SHA-256 mismatch',
+                'police-rooms-missing-file.json' => 'missing file',
+                'week-bad-photo-path.json' => 'invalid cached photo path',
+                'week-missing-date.json' => "missing 'date' field",
+                'week-revision.json' => 'revision',
+                'unapproved-week-2026-08-10.json' => 'unapproved',
+                'police-week-2026-08-10.json' => 'valid reference',
+            ];
+            $files = glob(JDV_ROOT . '/tests/planted/police/*.json');
+            if (!$files) throw new RuntimeException('No planted fixtures');
+            $notes = [];
+            foreach ($files as $file) {
+                $name = basename($file);
+                if (!isset($expected[$name])) throw new RuntimeException("Unknown fixture: $name");
+                $proc = proc_open([PHP_BINARY, JDV_ROOT . '/tests/validate_data_files.php', $file],
+                    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+                if (!is_resource($proc)) throw new RuntimeException("Cannot validate $name");
+                $out = stream_get_contents($pipes[1]);
+                $err = stream_get_contents($pipes[2]);
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                $exit = proc_close($proc);
+                preg_match_all('/^  ERROR: (.+)$/m', $out, $matches);
+                $errors = $matches[1];
+                $want = $expected[$name];
+                if ($want === 'revision' || $want === 'unapproved' || $want === 'valid reference' || $want === 'invalid cached photo path') {
+                    if ($exit !== 0 || $errors || $err !== '') throw new RuntimeException("$name failed shape validation: $out $err");
+                    $data = json_decode(file_get_contents($file), false, 512, JSON_THROW_ON_ERROR);
+                    if ($want === 'invalid cached photo path') {
+                        $invalid = 0;
+                        foreach ($data->records as $record) {
+                            try {
+                                police_photo_name($record);
+                            } catch (RuntimeException $e) {
+                                if ($e->getMessage() !== 'Invalid cached photo path') throw $e;
+                                $invalid++;
+                            }
+                        }
+                        if ($invalid !== 1) throw new RuntimeException('Expected exactly one invalid cached photo path');
+                    } elseif ($want === 'revision') {
+                        $approved = json_decode($fixtureJson, false, 512, JSON_THROW_ON_ERROR);
+                        $changes = 0;
+                        foreach ($data->records as $i => $record) {
+                            if (!isset($approved->records[$i]) || $record != $approved->records[$i]) $changes++;
+                        }
+                        if (count($data->records) !== count($approved->records) || $changes !== 1
+                            || jdv_police_hash($data->coverage, $data->records) === jdv_police_hash($approved->coverage, $approved->records))
+                            throw new RuntimeException('Expected one changed record detected as revision');
+                    } elseif ($want === 'unapproved') {
+                        // A pending pull carries its content hash and has no approved room entry.
+                        if (($data->content_sha256 ?? null) !== jdv_police_hash($data->coverage, $data->records)
+                            || is_file("$tmp/live/$name"))
+                            throw new RuntimeException('Expected unapproved pending pull');
+                    } elseif (isset($data->content_sha256) || $data != json_decode($fixtureJson, false, 512, JSON_THROW_ON_ERROR)) {
+                        throw new RuntimeException('Reference differs from approved room');
+                    }
+                } elseif ($exit === 0 || count($errors) !== 1 || !str_contains($errors[0], $want) || $err !== '') {
+                    throw new RuntimeException("$name expected only $want: $out $err");
+                }
+                $notes[] = "$name — $want";
+                unset($expected[$name]);
+            }
+            if ($expected) throw new RuntimeException('Missing fixtures: ' . implode(', ', array_keys($expected)));
+            $check['status'] = 'PASS';
+            $check['notes'] = $notes;
+        } catch (Throwable $e) {
+            $check['defect'] = $e->getMessage();
+        }
+        $results[] = $check;
+
     } finally {
         // Cleanup
         rm_tree($tmp);
@@ -583,6 +657,7 @@ function format_results(array $results): string
         if ($status === 'PASS') {
             $passCount++;
             $lines[] = "✓ Check $id: $name — **PASS**";
+            foreach ($check['notes'] ?? [] as $note) $lines[] = "  $note";
         } else {
             $failCount++;
             $lines[] = "✗ Check $id: $name — **FAIL**";

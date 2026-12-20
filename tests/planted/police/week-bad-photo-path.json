@@ -25,10 +25,12 @@
             "race": "Hispanic",
             "gender": "Male",
             "image_url": "",
+            "date": "2026-08-16",
             "city": "Mission",
             "state": "TX",
             "officers": "",
-            "article_url": "https://www.krgv.com/news/they-just-tased-him-they-started-firing-mission-woman-speaks-out-after-brother-killed-in-officer-involved-shooting/"
+            "article_url": "https://www.krgv.com/news/they-just-tased-him-they-started-firing-mission-woman-speaks-out-after-brother-killed-in-officer-involved-shooting/",
+            "image_cached": "/data/img/outside/0000000000000000000000000000000000000000.jpg"
         },
         {
             "name": "Name withheld by police",
@@ -67,7 +69,7 @@
             "article_url": "https://patch.com/new-york/lower-east-side-chinatown/amp/34652782/nypd-officers-shoot-and-kill-man-armed-with-butcher-knife"
         },
         {
-            "name": "Francisco Aparicio-Mu\u00f1oz",
+            "name": "Francisco Aparicio-Muñoz",
             "age": "Unknown",
             "race": "Hispanic",
             "gender": "Male",
@@ -101,7 +103,7 @@
             "state": "OH",
             "officers": "",
             "article_url": "https://www.fox19.com/2026/08/16/cincinnati-police-shoot-kill-suspect-after-abduction-chase-into-green-township/",
-            "image_cached": "/data/img/EXTERNAL/malicious.jpg"
+            "image_cached": "/data/img/police/c844c8ea3f433feeb82c43461a64ae9ccb026501.jpg"
         },
         {
             "name": "Lorenzo Gray",
@@ -267,5 +269,5 @@
     "layer": "weekly_window",
     "updated": "2026-12-19",
     "updated_at": "2026-12-19T09:13:27Z",
-    "content_sha256": "b766984dc145605cc36edca7136915c29712882ec157270130be07a913eece72"
+    "content_sha256": "1df5845e3a78c317dbbc6e2cfb48f1ca654fce6389e4a9a2632b0e2d7729e3ef"
 }

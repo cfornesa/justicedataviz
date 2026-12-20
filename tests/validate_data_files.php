@@ -258,7 +258,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
     // Check for required record fields based on exhibit, not filename
     // This ensures the check works regardless of the file's name
     $exhibit = isset($data['exhibit']) ? $data['exhibit'] : null;
-    if ($exhibit !== null && isset($exhibit_required_fields[$exhibit])) {
+    if ($exhibit !== null && ($data['layer'] ?? null) !== 'rooms_index' && isset($exhibit_required_fields[$exhibit])) {
         $required_record_fields = $exhibit_required_fields[$exhibit];
         if (isset($data['records']) && is_array($data['records'])) {
             foreach ($data['records'] as $i => $record) {
@@ -390,6 +390,27 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         } else {
             $result['warnings'][] = "source.ddp_release: missing";
+        }
+    }
+
+    // Index entries refer to files beside the index being validated.
+    if (($data['layer'] ?? null) === 'rooms_index') {
+        foreach ($data['records'] ?? [] as $i => $entry) {
+            $file = $entry['file'] ?? '';
+            if (!is_string($file) || $file === '' || basename($file) !== $file) {
+                $result['errors'][] = "Index entry $i: invalid file name";
+                $result['pass'] = false;
+                continue;
+            }
+            $room = dirname($path) . '/' . $file;
+            $fetch_room = fetch_content($room);
+            if (isset($fetch_room['error'])) {
+                $result['errors'][] = "Index entry $i: missing file $file";
+                $result['pass'] = false;
+            } elseif (hash('sha256', $fetch_room['content']) !== ($entry['sha256'] ?? null)) {
+                $result['errors'][] = "Index entry $i: SHA-256 mismatch for $file";
+                $result['pass'] = false;
+            }
         }
     }
 
