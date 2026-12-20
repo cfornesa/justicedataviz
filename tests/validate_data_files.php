@@ -1,11 +1,11 @@
 <?php
 /**
  * Slice 3L Validation — Independent validation pass (Issue #25, Milestone 4)
- * 
+ *
  * A read-only validator for data files (local or remote URLs).
  * Validates: JSON validity, required fields, records non-empty, updated dates,
  * source/credit presence, totals verification, and specific release totals.
- * 
+ *
  * Usage:
  *   php validate_data_files.php [file_or_url] [file_or_url2...]
  *   php validate_data_files.php --all-local
@@ -59,11 +59,19 @@ $EXPECTED_CREDITS = [
     // ICE and Vera credits vary - check presence and match DATA-SOURCES text
 ];
 
+// Exhibit to required record field mapping
+// Derived from the envelope's exhibit field, not from filename
+$EXHIBIT_REQUIRED_FIELDS = [
+    'police-murders' => ['date'],
+    'gaza' => ['date'],
+    'media-mentions' => ['published'],
+];
+
 // ---- Helper Functions ----
 
 function fetch_content($path) {
     $content = false;
-    
+
     if (preg_match('|^https?://|', $path)) {
         // Remote URL
         $ch = curl_init($path);
@@ -74,7 +82,7 @@ function fetch_content($path) {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         $content = curl_exec($ch);
         $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        
+
         if ($http_code !== 200) {
             return ['error' => "HTTP $http_code for $path", 'http_code' => $http_code];
         }
@@ -92,7 +100,7 @@ function fetch_content($path) {
             return ['error' => "Cannot read file: $path"];
         }
     }
-    
+
     return ['content' => $content];
 }
 
@@ -132,10 +140,10 @@ function is_host_url($path) {
 
 // ---- Main Validation ----
 
-function validate_file($path, $host_expected_dates, $expected_totals, $expected_credits, $required_fields, $expected_ddp_release = '2026-08-21') {
+function validate_file($path, $host_expected_dates, $expected_totals, $expected_credits, $required_fields, $exhibit_required_fields, $expected_ddp_release = '2026-08-21') {
     $filename = get_filename($path);
     $is_host = is_host_url($path);
-    
+
     $result = [
         'file' => $filename,
         'path' => $path,
@@ -144,7 +152,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
         'warnings' => [],
         'pass' => true,
     ];
-    
+
     // Fetch content
     $fetch = fetch_content($path);
     if (isset($fetch['error'])) {
@@ -155,9 +163,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
         $result['pass'] = false;
         return $result;
     }
-    
+
     $content = $fetch['content'];
-    
+
     // Validate JSON
     $json_check = validate_json($content);
     if (!$json_check['valid']) {
@@ -165,23 +173,23 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
         $result['pass'] = false;
         return $result;
     }
-    
+
     $data = json_decode($content, true);
-    
+
     // Check required fields
     $missing = check_required_fields($data, $required_fields);
     if (!empty($missing)) {
         $result['errors'][] = "Missing required fields: " . implode(', ', $missing);
         $result['pass'] = false;
     }
-    
+
     // Check records non-empty
     $record_count = count_records($data);
     if ($record_count === 0) {
         $result['errors'][] = "Records array is empty";
         $result['pass'] = false;
     }
-    
+
     // Check updated field
     if (!isset($data['updated'])) {
         $result['errors'][] = "Missing 'updated' field";
@@ -189,7 +197,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
     } else {
         $updated = $data['updated'];
         $result['updated'] = $updated;
-        
+
         // For host files, verify against expected dates
         if ($is_host && isset($host_expected_dates[$filename])) {
             if ($updated != $host_expected_dates[$filename]) {
@@ -198,7 +206,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Check source field
     if (!isset($data['source'])) {
         $result['errors'][] = "Missing 'source' field";
@@ -207,7 +215,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
         $result['errors'][] = "'source' field is not a non-empty object";
         $result['pass'] = false;
     }
-    
+
     // Check credit field
     if (!isset($data['credit'])) {
         $result['errors'][] = "Missing 'credit' field";
@@ -225,7 +233,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Verify totals.window matches actual record count
     if (isset($data['totals']['window'])) {
         $actual_count = count_records($data);
@@ -234,11 +242,11 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             $result['pass'] = false;
         }
     }
-    
+
     // Verify totals by counting the file itself
     if (isset($data['totals'])) {
         foreach ($data['totals'] as $key => $value) {
-            if ($key === 'window') continue; // Already checked above
+            if ($key === 'window') continue;
             if ($key === 'episodes' && isset($expected_totals[$filename]['episodes'])) {
                 if ($value != $expected_totals[$filename]['episodes']) {
                     $result['warnings'][] = "totals.$key: expected {$expected_totals[$filename]['episodes']} (from deploy record), found $value";
@@ -246,43 +254,26 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
-    // Check for date/published field in records (schema-specific)
-    // Police, Gaza daily/infrastructure require 'date'
-    // Media requires 'published' (not 'date')
-    // Gaza named list, TMK, ICE, Vera, BJS have different schemas
-    $requires_date_in_records = [
-        'police-latest-week.json',
-        'police-week-2026-08-10.json',
-        'gaza-daily-counts.json',
-        'gaza-infrastructure.json',
-    ];
-    $requires_published_in_records = [
-        'media-latest.json',
-        'media-2026-12-20.json',
-        'media-2026-12-19.json',
-    ];
-    
-    if (in_array($filename, $requires_date_in_records) && isset($data['records']) && is_array($data['records'])) {
-        foreach ($data['records'] as $i => $record) {
-            if (!isset($record['date'])) {
-                $result['errors'][] = "Record $i is missing 'date' field";
-                $result['pass'] = false;
-                break;
+
+    // Check for required record fields based on exhibit, not filename
+    // This ensures the check works regardless of the file's name
+    $exhibit = isset($data['exhibit']) ? $data['exhibit'] : null;
+    if ($exhibit !== null && isset($exhibit_required_fields[$exhibit])) {
+        $required_record_fields = $exhibit_required_fields[$exhibit];
+        if (isset($data['records']) && is_array($data['records'])) {
+            foreach ($data['records'] as $i => $record) {
+                if (!is_array($record)) continue;
+                foreach ($required_record_fields as $field) {
+                    if (!isset($record[$field])) {
+                        $result['errors'][] = "Record $i is missing '$field' field";
+                        $result['pass'] = false;
+                        break 2;
+                    }
+                }
             }
         }
     }
-    
-    if (in_array($filename, $requires_published_in_records) && isset($data['records']) && is_array($data['records'])) {
-        foreach ($data['records'] as $i => $record) {
-            if (!isset($record['published'])) {
-                $result['errors'][] = "Record $i is missing 'published' field";
-                $result['pass'] = false;
-                break;
-            }
-        }
-    }
-    
+
     // Check for invalid date format in updated field
     if (isset($data['updated'])) {
         $updated = $data['updated'];
@@ -302,9 +293,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Gaza layer separation checks
-    if ($filename === 'gaza-named-list.json') {
+    if ($filename === 'gaza-named-list.json' || ($exhibit === 'gaza' && isset($data['layer']) && $data['layer'] === 'named_list')) {
         if (isset($data['records']) && is_array($data['records']) && !empty($data['records'])) {
             $first_record = $data['records'][0];
             $allowed_keys = ['en_name', 'name', 'dob', 'sex', 'age'];
@@ -316,9 +307,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Gaza counts layer - no name keys
-    if ($filename === 'gaza-daily-counts.json') {
+    if ($filename === 'gaza-daily-counts.json' || ($exhibit === 'gaza' && isset($data['layer']) && $data['layer'] === 'daily_counts')) {
         if (isset($data['records']) && is_array($data['records']) && !empty($data['records'])) {
             $first_record = $data['records'][0];
             if (isset($first_record['name']) || isset($first_record['en_name']) || isset($first_record['dob']) || isset($first_record['sex']) || isset($first_record['age'])) {
@@ -327,9 +318,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Gaza infrastructure - no name keys
-    if ($filename === 'gaza-infrastructure.json') {
+    if ($filename === 'gaza-infrastructure.json' || ($exhibit === 'gaza' && isset($data['layer']) && $data['layer'] === 'infrastructure')) {
         if (isset($data['records']) && is_array($data['records']) && !empty($data['records'])) {
             $first_record = $data['records'][0];
             if (isset($first_record['name']) || isset($first_record['en_name']) || isset($first_record['dob']) || isset($first_record['sex']) || isset($first_record['age'])) {
@@ -338,14 +329,14 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // Media provenance check
-    if ($filename === 'media-latest.json' || $filename === 'media-2026-12-20.json' || $filename === 'media-2026-12-19.json') {
+    if ($exhibit === 'media-mentions') {
         if (isset($data['records']) && is_array($data['records'])) {
             $required_media_fields = ['headline', 'outlet_or_subreddit', 'published', 'topic', 'query_term'];
             $all_have_fields = true;
             $all_non_empty = true;
-            
+
             foreach ($data['records'] as $i => $record) {
                 if (!is_array($record)) continue;
                 foreach ($required_media_fields as $field) {
@@ -358,7 +349,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
                     }
                 }
             }
-            
+
             if ($all_have_fields && $all_non_empty) {
                 // Check oldest published is within 30 days of run date
                 if (!empty($data['records'])) {
@@ -389,9 +380,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     // ICE ddp_release check
-    if ($filename === 'ice-detention-freshness.json') {
+    if ($exhibit === 'ice') {
         if (isset($data['source']['ddp_release'])) {
             $ddp_release = $data['source']['ddp_release'];
             if ($ddp_release != $expected_ddp_release) {
@@ -401,9 +392,9 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             $result['warnings'][] = "source.ddp_release: missing";
         }
     }
-    
+
     // Police all_time check
-    if ($filename === 'police-latest-week.json' || $filename === 'police-week-2026-08-10.json') {
+    if ($exhibit === 'police-murders') {
         if (isset($data['totals']['all_time'])) {
             $all_time = $data['totals']['all_time'];
             // Expected from deploy record and MPV XLSX: 15550
@@ -411,7 +402,7 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
                 $result['warnings'][] = "totals.all_time: expected 15550 (count of dated rows in MPV XLSX), found $all_time";
             }
         }
-        
+
         // Check all_time_basis
         if (isset($data['totals']['all_time_basis'])) {
             $basis = $data['totals']['all_time_basis'];
@@ -421,22 +412,22 @@ function validate_file($path, $host_expected_dates, $expected_totals, $expected_
             }
         }
     }
-    
+
     $result['record_count'] = $record_count;
-    
+
     return $result;
 }
 
 // ---- Main ----
 
 function main() {
-    global $HOST_EXPECTED_DATES, $EXPECTED_TOTALS, $EXPECTED_CREDITS, $REQUIRED_FIELDS, $EXPECTED_DDP_RELEASE;
-    
+    global $HOST_EXPECTED_DATES, $EXPECTED_TOTALS, $EXPECTED_CREDITS, $REQUIRED_FIELDS, $EXPECTED_DDP_RELEASE, $EXHIBIT_REQUIRED_FIELDS;
+
     $args = $_SERVER['argv'];
     array_shift($args); // Remove script name
-    
+
     $files_to_check = [];
-    
+
     if (empty($args)) {
         echo "Usage: php validate_data_files.php [file_or_url] [file_or_url2...]\n";
         echo "       php validate_data_files.php --all-local\n";
@@ -444,11 +435,11 @@ function main() {
         echo "       php validate_data_files.php --planted-errors\n";
         exit(1);
     }
-    
+
     $base_url = 'https://test.justicedataviz.com/data/';
     $local_data_dir = __DIR__ . '/../public/data/';
     $planted_errors_dir = __DIR__ . '/planted-errors/';
-    
+
     if ($args[0] === '--all-local') {
         // Check all local data files
         $data_dir = $local_data_dir;
@@ -471,43 +462,43 @@ function main() {
         // Check specific files/URLs provided
         $files_to_check = $args;
     }
-    
+
     if (empty($files_to_check)) {
         echo "No files to check.\n";
         exit(1);
     }
-    
+
     echo "=== Slice 3L Validation (Issue #25) ===\n";
     echo "Validator: validate_data_files.php\n";
     echo "Mode: " . ($args[0] ?? 'custom') . "\n";
     echo "Files to check: " . count($files_to_check) . "\n\n";
-    
+
     $all_results = [];
     $total_pass = 0;
     $total_fail = 0;
     $total_warnings = 0;
-    
+
     foreach ($files_to_check as $path) {
-        $result = validate_file($path, $HOST_EXPECTED_DATES, $EXPECTED_TOTALS, $EXPECTED_CREDITS, $REQUIRED_FIELDS, $EXPECTED_DDP_RELEASE);
+        $result = validate_file($path, $HOST_EXPECTED_DATES, $EXPECTED_TOTALS, $EXPECTED_CREDITS, $REQUIRED_FIELDS, $EXHIBIT_REQUIRED_FIELDS, $EXPECTED_DDP_RELEASE);
         $all_results[] = $result;
-        
+
         $status = $result['pass'] ? '[PASS]' : '[FAIL]';
         $host_marker = $result['is_host'] ? ' (host)' : '';
         echo "$status {$result['file']}$host_marker\n";
-        
+
         if (!empty($result['errors'])) {
             foreach ($result['errors'] as $error) {
                 echo "  ERROR: $error\n";
             }
         }
-        
+
         if (!empty($result['warnings'])) {
             $total_warnings += count($result['warnings']);
             foreach ($result['warnings'] as $warning) {
                 echo "  WARNING: $warning\n";
             }
         }
-        
+
         if (isset($result['record_count'])) {
             echo "  Records: {$result['record_count']}";
         }
@@ -517,20 +508,20 @@ function main() {
             echo "\n";
         }
         echo "\n";
-        
+
         if ($result['pass']) {
             $total_pass++;
         } else {
             $total_fail++;
         }
     }
-    
+
     echo "=== Summary ===\n";
     echo "Total: " . count($all_results) . "\n";
     echo "Pass: $total_pass\n";
     echo "Fail: $total_fail\n";
     echo "Warnings: $total_warnings\n";
-    
+
     if ($total_fail > 0) {
         echo "\nFAILED: $total_fail file(s) did not pass validation.\n";
         exit(1);
