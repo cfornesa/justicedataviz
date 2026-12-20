@@ -189,6 +189,9 @@ function jdv_read_exhibit_json(string $dataPath): ?array
     }
 
     $decoded = json_decode($raw, true);
+    if (isset($decoded['records']) && is_array($decoded['records'])) {
+        return $decoded['records'];
+    }
     return is_array($decoded) ? $decoded : null;
 }
 
