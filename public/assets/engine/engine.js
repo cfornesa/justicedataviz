@@ -1,8 +1,8 @@
-import { createRoom, registerObjectType } from './room.js';
-import { createLens } from './lens.js';
-import { createPlaque } from './plaque.js';
-import { createCountWall } from './wall.js';
-import { createControls } from './controls.js';
+import { createRoom, registerObjectType } from './room.js?v=1.2.0';
+import { createLens } from './lens.js?v=1.2.0';
+import { createPlaque } from './plaque.js?v=1.2.0';
+import { createCountWall } from './wall.js?v=1.2.0';
+import { createControls } from './controls.js?v=1.2.0';
 
 /**
  * Shared Justice Data Viz exhibit engine.
@@ -39,7 +39,7 @@ import { createControls } from './controls.js';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.1.0';
+const ENGINE_VERSION = '1.2.0';
 const OBJECT_CAP = 300;
 
 export { registerObjectType };
@@ -198,6 +198,33 @@ export async function mountExhibit(rootEl, options) {
   let actionControls = null;
   let selectedFrame = null;
   let roomFailure = '';
+  const source = options.source;
+  let queryState = null;
+  let result = null;
+  let request = null;
+  let requestId = 0;
+
+  const batchNav = document.createElement('nav');
+  batchNav.className = 'jdv-batch-nav';
+  batchNav.setAttribute('aria-label', 'Record batches');
+  batchNav.hidden = !source;
+  const previous = makeButton('Previous 20 records', 'previous-batch');
+  const next = makeButton('Next 20 records', 'next-batch');
+  const position = document.createElement('span');
+  position.setAttribute('aria-live', 'polite');
+  position.setAttribute('aria-atomic', 'true');
+  batchNav.append(previous, position, next);
+  ui.hud.appendChild(batchNav);
+  previous.disabled = next.disabled = true;
+  function moveBatch(direction) {
+    if (!result?.batch) return;
+    const number = result.batch.number + direction;
+    if (number >= 1 && number <= result.batch.total) {
+      api.setQuery({ ...queryState, batch: number });
+    }
+  }
+  previous.addEventListener('click', () => moveBatch(-1));
+  next.addEventListener('click', () => moveBatch(1));
   let dataFailure = '';
 
   const plaque = createPlaque(ui.shell, {
@@ -276,6 +303,7 @@ export async function mountExhibit(rootEl, options) {
       };
     },
     setWindow(window, { records, totals } = {}) {
+      if (source) return api.getState();
       if (Array.isArray(records)) activeRecords = records;
       if (totals !== undefined) {
         allTimeTotal = Number.isInteger(totals?.all_time) ? totals.all_time : null;
@@ -328,6 +356,56 @@ export async function mountExhibit(rootEl, options) {
       }
       return api.getState();
     },
+    async setQuery(state) {
+      if (!source) throw new Error('This exhibit has no query source.');
+      const id = ++requestId;
+      request?.abort();
+      request = new AbortController();
+      try {
+        const loaded = await source.load(state, { signal: request.signal });
+        if (id !== requestId) return false;
+        if (!Array.isArray(loaded?.records)) throw new Error('Invalid source records.');
+        queryState = { ...state };
+        result = loaded;
+        activeRecords = loaded.records;
+        currentWindowRecords = loaded.records;
+        currentWindow = { id: text(loaded.id ?? loaded.windowId ?? loaded.window_id ?? loaded.batch?.id ?? loaded.label), label: text(loaded.label) };
+        rootEl.dataset.windowId = currentWindow.id;
+        rootEl.dataset.objectCount = '0';
+        plaque.close();
+        room?.clearWindow();
+        selectedFrame = currentWindowRecords.length ? 0 : null;
+        noDateCount = 0;
+        allTimeTotal = Number.isInteger(loaded.totals?.all_time) ? loaded.totals.all_time : null;
+        lens.setWindow(currentWindow);
+        wall.updateSource(loaded, state);
+        actionControls?.setQuery(loaded, currentWindow, state);
+        const batch = loaded.batch;
+        previous.disabled = !batch || batch.number <= 1;
+        next.disabled = !batch || batch.number >= batch.total;
+        position.textContent = batch && batch.total > 0 ? `Batch ${batch.number} of ${batch.total}` : '';
+        if (roomFailure) showFallback(roomFailure);
+        else if (!currentWindowRecords.length) showFallback(text(loaded.notice) || 'No matching records.');
+        else if (!room) showFallback('The 3D room is unavailable. Showing the record list.');
+        else {
+          try {
+            room.build(currentWindowRecords, options.objectType, { ...options.builder, id: options.fields.id });
+            objectCount = currentWindowRecords.length;
+            rootEl.dataset.objectCount = String(objectCount);
+            hideFallback();
+          } catch {
+            showFallback('The 3D room could not be built on this device. Showing the record list.');
+          }
+        }
+        return true;
+      } catch (error) {
+        if (id !== requestId) return false;
+        const message = `The query could not be loaded (${error.message}).`;
+        if (result) actionControls?.announce(message);
+        else showFallback(message);
+        return false;
+      }
+    },
     capture() {
       return actionControls
         ? actionControls.capture()
@@ -367,15 +445,17 @@ export async function mountExhibit(rootEl, options) {
     openFrame(selectedFrame);
   }
 
-  try {
-    if (!exhibit.dataPath) throw new Error('The exhibit has no data file path.');
-    const response = await fetch(exhibit.dataPath, { cache: 'no-cache' });
-    if (!response.ok) throw new Error(`The data file returned HTTP ${response.status}.`);
-    const file = normalizeFile(await response.json());
-    activeRecords = file.records;
-    allTimeTotal = file.allTimeTotal;
-  } catch (error) {
-    dataFailure = `The data file could not be loaded (${error.message}). No records are available in this view.`;
+  if (!source) {
+    try {
+      if (!exhibit.dataPath) throw new Error('The exhibit has no data file path.');
+      const response = await fetch(exhibit.dataPath, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(`The data file returned HTTP ${response.status}.`);
+      const file = normalizeFile(await response.json());
+      activeRecords = file.records;
+      allTimeTotal = file.allTimeTotal;
+    } catch (error) {
+      dataFailure = `The data file could not be loaded (${error.message}). No records are available in this view.`;
+    }
   }
 
   if (!dataFailure) {
@@ -412,7 +492,7 @@ export async function mountExhibit(rootEl, options) {
   });
 
   let windows = [];
-  if (!dataFailure) {
+  if (!dataFailure && !source) {
     try {
       windows = options.resolveWindows(activeRecords) || [];
     } catch {
@@ -420,7 +500,9 @@ export async function mountExhibit(rootEl, options) {
     }
   }
 
-  if (windows.length > 0) {
+  if (source) {
+    await api.setQuery(source.initialState);
+  } else if (windows.length > 0) {
     api.setWindow(windows[0]);
   } else {
     currentWindow = null;
@@ -439,6 +521,7 @@ export async function mountExhibit(rootEl, options) {
 
   window.JDV_ENGINE = api;
   window.addEventListener('beforeunload', () => {
+    request?.abort();
     actionControls?.dispose();
     room?.dispose();
   }, { once: true });

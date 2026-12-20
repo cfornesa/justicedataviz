@@ -428,3 +428,16 @@
     transition: none !important;
   }
 }
+
+.jdv-batch-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+  font-size: 0.8rem;
+}
+
+.jdv-batch-nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

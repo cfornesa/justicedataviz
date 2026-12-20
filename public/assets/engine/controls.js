@@ -123,7 +123,7 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     && document.fullscreenEnabled === true
     && typeof fullscreenTarget.requestFullscreen === 'function'
     && typeof document.exitFullscreen === 'function';
-  const downloads = (Array.isArray(config.downloads) ? config.downloads : []).flatMap((item) => {
+  let downloads = (Array.isArray(config.downloads) ? config.downloads : []).flatMap((item) => {
     const label = text(item?.label);
     const url = sameOriginUrl(item?.url);
     const filename = text(item?.filename);
@@ -161,24 +161,28 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
   menu.hidden = true;
   const list = document.createElement('ul');
   list.className = 'jdv-download-list';
-  for (const item of downloads) {
-    const entry = document.createElement('li');
-    const link = document.createElement('a');
-    link.className = 'jdv-download-link';
-    link.setAttribute('href', item.url);
-    link.setAttribute('download', item.filename);
-    link.textContent = item.label;
-    link.addEventListener('click', (event) => {
-      closeMenu(false);
-      if (event.defaultPrevented) {
-        announce(`Download blocked: ${item.label}. Allow downloads for this site and try again.`);
-      } else {
-        announce(`Download requested: ${item.label}. If the browser blocked it, allow downloads and try again.`);
-      }
-    });
-    entry.appendChild(link);
-    list.appendChild(entry);
+  function renderDownloads() {
+    list.replaceChildren();
+    for (const item of downloads) {
+      const entry = document.createElement('li');
+      const link = document.createElement('a');
+      link.className = 'jdv-download-link';
+      link.setAttribute('href', item.url);
+      link.setAttribute('download', item.filename);
+      link.textContent = item.label;
+      link.addEventListener('click', (event) => {
+        closeMenu(false);
+        if (event.defaultPrevented) {
+          announce(`Download blocked: ${item.label}. Allow downloads for this site and try again.`);
+        } else {
+          announce(`Download requested: ${item.label}. If the browser blocked it, allow downloads and try again.`);
+        }
+      });
+      entry.appendChild(link);
+      list.appendChild(entry);
+    }
   }
+  renderDownloads();
   const credit = document.createElement('p');
   credit.className = 'jdv-download-source';
   credit.textContent = sourceCredit;
@@ -190,6 +194,7 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
   fullscreenButton.setAttribute('aria-expanded', 'false');
   toolbar.appendChild(fullscreenButton);
 
+  let queryCaption = '';
   let fallback = false;
   let capturing = false;
   let disposed = false;
@@ -269,7 +274,7 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
       context.textBaseline = 'alphabetic';
       const lines = [
         text(screenshot.title),
-        text(currentWindow.label),
+        queryCaption || text(currentWindow.label),
         sourceCredit,
         siteUrl,
         `Captured ${parts.date}`,
@@ -357,6 +362,20 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
   return {
     announce,
     capture,
+    setQuery(data, currentWindow, state) {
+      queryCaption = text(data.captionText);
+      const url = sameOriginUrl(data.downloadUrl);
+      const period = state?.from && state?.to ? `${state.from}-to-${state.to}`
+        : currentWindow.id || currentWindow.label;
+      downloads = url ? [{
+        label: 'Batch data (JSON)',
+        url,
+        filename: `${filenamePart(screenshot?.slug)}-${filenamePart(period)}-batch-${filenamePart(data.batch?.number)}.json`,
+      }] : [];
+      renderDownloads();
+      closeMenu(false);
+      updateVisibility();
+    },
     setFallback(value) {
       fallback = Boolean(value);
       updateVisibility();

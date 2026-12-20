@@ -196,3 +196,29 @@ List any defects found during verification, with the owning issue number.
 - **Slice 2I (Issue #13) - Correction 1:** Checks 14-22 rewritten to match Issue #13 section 2 functional definitions (not code-inspection checks).
 - **Slice 2I (Issue #13) - Correction 2:** All checks 14-22 marked INDETERMINATE (require browser per owner ruling).
 - **Slice 2I (Issue #13) - Correction 3:** Run record posted on Issue #13 by this lane. Code-read notes kept as supporting evidence, not as results.
+
+---
+
+## Slice 5D — local engine 1.2.0 verification
+
+Codex · GPT Luna 6.1 · Medium. Local headless Chrome and a localhost
+server served the clone. The source was a three-batch stub. A temporary
+server response supplied the room index for the unchanged static caller.
+No host or live endpoint was contacted.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1 Static mode | PASS, local | Existing caller rendered 20 frames; PNG capture succeeded with credit, download URL matched the configured file, bracket selection advanced 0 to 1 and Enter opened a plaque. Historical host and physical-device checks were not rerun. |
+| 2 Source batches | PASS | Buttons stepped 1, 2, 3; previous disabled at 1 and next disabled at 3. The root count matched the two stub records. Position was announced through the live span. |
+| 3 Stale response | PASS | A delayed batch 2 resolved after batch 3; batch 3 remained displayed. |
+| 4 Empty and failure | PASS | Empty returned count 0 and “No matches”; a rejected request kept the two frames and announced the failure. |
+| 5 Wall | PASS | Filtered output read “This period: 60” and “Matches: 60 · batch 3 of 3 (records 41 to 60)”. Absent numeric fields are omitted by the wall. |
+| 6 Caption and download | PASS | Captured canvas text included “Filter caption 3” and “Credit”; the link was /query?batch=3. |
+| 7 Memory | PASS | Ten rebuilds each reported 4 geometries and 2 textures using temporary local renderer instrumentation. |
+| 8 Cache | PASS | Module imports and the version-derived CSS URL use 1.2.0. |
+| 9 Legacy caller | PASS | Unchanged exhibit.js loaded the static week and reported 20 objects. |
+
+Pipeline core: 18/18 PASS. Police query: 34/34 PASS.
+JavaScript module syntax and git diff --check passed.
+
+Physical phone: INDETERMINATE. No physical device was available.
