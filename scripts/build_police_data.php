@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Build data/police-latest-week.json from the Mapping Police Violence download (XLSX or CSV).
+ * Build a pending weekly room from the Mapping Police Violence download (XLSX or CSV).
  *
  * Output shape: JSON array of records with exactly these 10 fields:
  *   name, age, race, gender, image_url, date, city, state, officers, article_url
@@ -431,7 +431,7 @@ function jdv_cache_police_image(string $url, string $directory): ?string
     return '/data/img/police/' . $name;
 }
 
-function jdv_police_parts(string $source, string $imageDirectory): array
+function jdv_police_parts(string $source, string $imageDirectory, ?string $week = null, ?callable $cache = null): array
 {
     ini_set('memory_limit', '256M');
     $tempSource = null;
@@ -451,17 +451,25 @@ function jdv_police_parts(string $source, string $imageDirectory): array
         $dates = array_column($all, 'date');
         $min = min($dates);
         $max = max($dates);
-        $last = new DateTimeImmutable($max, new DateTimeZone('UTC'));
-        $day = (int) $last->format('N');
-        $end = $day === 7 ? $last : $last->modify("-$day days");
-        $start = $end->modify('-6 days')->format('Y-m-d');
-        $end = $end->format('Y-m-d');
+        if ($week !== null) {
+            $day = DateTimeImmutable::createFromFormat('!Y-m-d', $week, new DateTimeZone('UTC'));
+            if (!$day || $day->format('Y-m-d') !== $week || $day->format('N') !== '1')
+                throw new RuntimeException('Week must be a valid Monday (YYYY-MM-DD).');
+            $start = $week;
+            $end = $day->modify('+6 days')->format('Y-m-d');
+        } else {
+            $last = new DateTimeImmutable($max, new DateTimeZone('UTC'));
+            $day = (int) $last->format('N');
+            $end = $day === 7 ? $last : $last->modify("-$day days");
+            $start = $end->modify('-6 days')->format('Y-m-d');
+            $end = $end->format('Y-m-d');
+        }
         $records = array_values(array_filter($all, static fn($r) => $r['date'] >= $start && $r['date'] <= $end));
         if (!$records) throw new RuntimeException('Zero records found for selected week.');
         usort($records, static fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['name'], $b['name']));
         foreach ($records as &$record) {
             try {
-                $cached = jdv_cache_police_image($record['image_url'], $imageDirectory);
+                $cached = ($cache ?? 'jdv_cache_police_image')($record['image_url'], $imageDirectory);
                 if ($cached !== null) $record['image_cached'] = $cached;
             } catch (Throwable $ignored) {
                 // A failed photo never prevents publication of the source record.
@@ -484,75 +492,125 @@ function jdv_police_parts(string $source, string $imageDirectory): array
     }
 }
 
-function jdv_build_police_data(string $source, string $outputPath): array
+// Sort object keys recursively; preserve list order and duplicate records.
+function jdv_police_canonical($value)
+{
+    if (is_object($value)) {
+        $value = (array) $value;
+        ksort($value, SORT_STRING);
+        return (object) array_map('jdv_police_canonical', $value);
+    }
+    if (is_array($value)) {
+        if (array_is_list($value)) return array_map('jdv_police_canonical', $value);
+        ksort($value, SORT_STRING);
+        return (object) array_map('jdv_police_canonical', $value);
+    }
+    return $value;
+}
+
+function jdv_police_hash($coverage, array $records): string
+{
+    return hash('sha256', json_encode(jdv_police_canonical([
+        'coverage'=>$coverage, 'records'=>$records
+    ]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+}
+
+function jdv_build_police_data(string $source, string $outputPath, ?string $pending = null, ?string $week = null, ?callable $cache = null): array
 {
     require_once dirname(__DIR__) . '/lib/pipeline.php';
-    $dir = dirname($outputPath);
-    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) throw new RuntimeException('Output directory unavailable.');
-    $lock = fopen($dir . '/.lock-police-' . sha1($outputPath), 'c');
+    $pending = $pending ?? dirname(__DIR__) . '/var/pending/police';
+    $live = dirname($outputPath);
+    // Stage outside both destinations so a failed pull cannot change either.
+    $stage = sys_get_temp_dir() . '/jdv-police-' . bin2hex(random_bytes(12));
+    if (!mkdir($stage, 0700)) throw new RuntimeException('Unable to stage Police output.');
+    $lock = fopen(sys_get_temp_dir() . '/jdv-police-lock-' . hash('sha256', $live . "\0" . $pending), 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         if ($lock) fclose($lock);
+        @rmdir($stage);
         throw new RuntimeException('Police output is locked.');
     }
-    $stage = $dir . '/.police-stage-' . bin2hex(random_bytes(10));
+    $previous = null;
     try {
-        if (!mkdir($stage, 0700)) throw new RuntimeException('Unable to stage Police output.');
+        $previous = jdv_status_read($live, 'police-murders');
+        $parts = jdv_police_parts($source, "$stage/img", $week, $cache);
         $spec = jdv_shape('police-murders');
-        $parts = null;
-        $error = null;
-        try {
-            $parts = jdv_police_parts($source, $dir . '/img/police');
-        } catch (Throwable $e) {
-            $error = $e;
-        }
-        $code = jdv_run('police-murders', $stage, $spec, static function () use ($parts, $error) {
-            if ($error) throw $error;
+        $code = jdv_run('police-murders', $stage, $spec, static function () use ($parts) {
             $parts['source'] = (object) $parts['source'];
             $parts['coverage'] = (object) $parts['coverage'];
             $parts['totals'] = (object) $parts['totals'];
             $parts['records'] = array_map(static fn($r) => (object) $r, $parts['records']);
             return $parts;
-        }, ['source_newest'=>$parts['source']['max_incident_date'] ?? null, 'max_age_days'=>21, 'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local']);
-        $statusPath = "$stage/status/police-murders.json";
-        if ($code !== 0) {
-            if (is_file($statusPath)) {
-                $status = (array) jdv_json(file_get_contents($statusPath));
-                $previous = jdv_status_read($dir, 'police-murders');
-                $status['last_good_at'] = $previous->last_good_at ?? null;
-                $status['source_newest'] = $previous->source_newest ?? null;
-                $status['files'] = $previous->files ?? [];
-                jdv_status_write($dir, 'police-murders', $status);
+        }, ['source_newest'=>$parts['source']['max_incident_date'], 'max_age_days'=>21,
+            'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local']);
+        if ($code !== 0) throw new RuntimeException('Police staging failed.');
+        $data = jdv_json(file_get_contents("$stage/police-murders.json"));
+        $hash = jdv_police_hash($data->coverage, $data->records);
+        $data->content_sha256 = $hash;
+        $file = 'police-week-' . $data->coverage->start . '.json';
+        $state = 'new';
+        $indexPath = "$live/police-rooms.json";
+        if (is_file($indexPath)) {
+            $index = jdv_json(file_get_contents($indexPath));
+            if (!isset($index->records) || !is_array($index->records)) throw new RuntimeException('Invalid rooms index.');
+            foreach ($index->records as $room) {
+                if (($room->week_start ?? null) !== $data->coverage->start) continue;
+                if (!isset($room->pull_sha256)) throw new RuntimeException('Invalid rooms index entry.');
+                $state = $room->pull_sha256 === $hash ? 'unchanged' : 'revision';
+                break;
             }
-            throw new RuntimeException($error ? $error->getMessage() : 'Police publication failed.');
         }
-        $json = file_get_contents("$stage/police-murders.json");
-        $data = jdv_json($json);
-        $validate = static function ($o) use ($spec, $data) { jdv_validate($o, 'police-murders', $spec, $data->updated); };
-        $archive = "$dir/police-week-" . $data->coverage->start . '.json';
-        // Preserve the first published copy of each week, including its timestamp.
-        if (!is_file($archive)) jdv_atomic($archive, $json, $validate);
-        jdv_atomic($outputPath, $json, $validate);
-        $status = (array) jdv_json(file_get_contents($statusPath));
-        $status['files'] = [basename($outputPath), basename($archive)];
-        jdv_status_write($dir, 'police-murders', $status);
-        return ['output'=>$outputPath, 'count'=>$data->totals->window, 'week_start'=>$data->coverage->start,
+        if ($state !== 'unchanged') {
+            if (!is_dir($pending) && !mkdir($pending, 0755, true) && !is_dir($pending))
+                throw new RuntimeException('Pending directory unavailable.');
+            $images = glob("$stage/img/*") ?: [];
+            if ($images && !is_dir("$pending/img") && !mkdir("$pending/img", 0755, true) && !is_dir("$pending/img"))
+                throw new RuntimeException('Pending image directory unavailable.');
+            foreach ($images as $image) {
+                $bytes = file_get_contents($image);
+                if ($bytes === false) throw new RuntimeException('Unable to read staged image.');
+                $target = "$pending/img/" . basename($image);
+                $tmp = "$target.tmp-" . bin2hex(random_bytes(8));
+                try {
+                    if (file_put_contents($tmp, $bytes) !== strlen($bytes) || !rename($tmp, $target))
+                        throw new RuntimeException('Unable to write pending image.');
+                } finally { if (is_file($tmp)) @unlink($tmp); }
+            }
+            $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            jdv_atomic("$pending/$file", $json, static function ($o) use ($spec, $data) {
+                jdv_validate($o, 'police-murders', $spec, $data->updated);
+            });
+        }
+        $status = (array) jdv_json(file_get_contents("$stage/status/police-murders.json"));
+        $status['files'] = [$file];
+        jdv_status_write($live, 'police-murders', $status);
+        return ['output'=>"$pending/$file", 'pending'=>$file, 'state'=>$state,
+            'count'=>$data->totals->window, 'week_start'=>$data->coverage->start,
             'week_end'=>$data->coverage->end, 'max_source_date'=>$data->source->max_incident_date,
             'total_source_rows'=>$data->totals->all_time, 'envelope'=>$data];
+    } catch (Throwable $e) {
+        jdv_status_write($live, 'police-murders', [
+            'schema'=>'jdv-status/1', 'exhibit'=>'police-murders', 'state'=>'stale',
+            'stale_reason'=>'failed_pull', 'last_good_at'=>$previous->last_good_at ?? null,
+            'last_attempt_at'=>jdv_now(), 'last_error'=>jdv_safe_error($e->getMessage()),
+            'source_newest'=>$previous->source_newest ?? null, 'files'=>$previous->files ?? [],
+            'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local'
+        ]);
+        throw $e;
     } finally {
-        foreach (["$stage/police-murders.json", "$stage/.lock-police-murders", "$stage/status/police-murders.json"] as $file) {
-            if (is_file($file)) @unlink($file);
-        }
+        foreach (glob("$stage/img/*") ?: [] as $image) @unlink($image);
+        foreach (["$stage/police-murders.json", "$stage/.lock-police-murders", "$stage/status/police-murders.json"] as $filePath)
+            if (is_file($filePath)) @unlink($filePath);
+        @rmdir("$stage/img");
         @rmdir("$stage/status");
         @rmdir($stage);
         flock($lock, LOCK_UN);
         fclose($lock);
-        // Keep the lock inode stable for concurrent cron invocations.
     }
 }
 
 // CLI entrypoint when executed directly
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    $opts = getopt('', ['source::', 'output::']);
+    $opts = getopt('', ['source::', 'output::', 'pending:', 'week:']);
     $source = isset($opts['source']) && is_string($opts['source']) && $opts['source'] !== ''
         ? $opts['source']
         : (getenv('MPV_SOURCE') ?: JDV_DEFAULT_MPV_SOURCE);
@@ -561,7 +619,7 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
         : dirname(__DIR__) . '/public/data/police-latest-week.json';
 
     try {
-        $result = jdv_build_police_data($source, $output);
+        $result = jdv_build_police_data($source, $output, $opts['pending'] ?? null, $opts['week'] ?? null);
         fwrite(
             STDOUT,
             sprintf(
