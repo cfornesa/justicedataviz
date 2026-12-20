@@ -1,13 +1,25 @@
-<div class="pm-room-dressing"></div>
-<p id="pm-room-state" role="status"></p>
-<details class="pm-room-menu">
-  <summary>Approved rooms</summary>
-  <div id="pm-room-list"></div>
-</details>
-<noscript>
-  <div class="pm-noscript">
-    <p>The interactive memorial room needs JavaScript. The same records are available without it.</p>
-    <a href="/police-murders?view=plain" target="_blank" rel="noopener noreferrer">Plain view</a>
-  </div>
-</noscript>
-<p class="pm-plain-view"><a data-jdv-plain-link href="/police-murders?view=plain" target="_blank" rel="noopener noreferrer">Plain view</a></p>
+<section class="pm-panel" aria-label="Filter records">
+  <form id="pm-filters">
+    <label>Period <select id="pm-period"></select></label>
+    <div id="pm-custom" hidden>
+      <label>From <input id="pm-from" type="date"></label>
+      <label>To <input id="pm-to" type="date"></label>
+    </div>
+    <fieldset><legend>Race</legend><div id="pm-race"></div></fieldset>
+    <fieldset><legend>Gender</legend><div id="pm-gender"></div></fieldset>
+    <details><summary>State</summary><fieldset><legend>States</legend><div id="pm-state"></div></fieldset></details>
+    <fieldset><legend>Age</legend>
+      <label>From <input id="pm-age-min" type="number" min="0" max="120"></label>
+      <label>To <input id="pm-age-max" type="number" min="0" max="120"></label>
+      <p>Records with no recorded age are hidden while an age is set.</p>
+    </fieldset>
+    <p>A record is shown only if it matches every group you fill in. Inside a group, it can match any box you tick.</p>
+    <button type="submit">Show matching records</button>
+    <button id="pm-clear" type="button">Clear filters</button>
+  </form>
+  <p id="pm-room-state" role="status"></p>
+  <details class="pm-room-menu"><summary>Approved rooms</summary><div id="pm-room-list"></div></details>
+  <p id="pm-notice" role="status"></p>
+  <p class="pm-plain-view"><a data-jdv-plain-link href="/police-murders?view=plain">Plain view</a></p>
+</section>
+<noscript><div class="pm-noscript"><p>The interactive memorial room needs JavaScript.</p><a href="/police-murders?view=plain">Plain view</a></div></noscript>

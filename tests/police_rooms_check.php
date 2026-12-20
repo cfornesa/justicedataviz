@@ -74,49 +74,74 @@ try {
     $out = []; $exit = 0;
     exec('node -e ' . escapeshellarg($node) . ' 2>&1', $out, $exit);
     check($exit === 0, '5 cached-only adapter photos ' . implode(' ', $out));
+    // Membership and hash checks moved server-side to #41–#43.
     $adapterTest = <<<'NODE'
 const vm = require('node:vm');
 const fs = require('node:fs');
 let src = fs.readFileSync(process.argv[1], 'utf8');
-src = src.replace("await import('/assets/engine/engine.js?v=1.1.0')", "await loadEngine()");
-const entries = JSON.parse(process.argv[2]);
-async function run(search, index, expected, message) {
+const imp = "await import('/assets/engine/engine.js?v=1.2.0')";
+if (!src.includes(imp)) throw Error('engine version');
+src = src.replace(imp, 'await loadEngine()');
+const entries = JSON.parse(process.argv[2]).records;
+class Element {
+  constructor() { this.dataset = {}; this.children = []; this.value = ''; this.textContent = ''; }
+  append(...items) { this.children.push(...items); }
+  appendChild(item) { this.append(item); return item; }
+  replaceChildren(...items) { this.children = items; }
+  get options() { return this.children; }
+  querySelectorAll() { return []; }
+}
+async function run(search, expected, message) {
+  const nodes = new Map();
+  const node = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
+  const root = node('root');
+  root.dataset.slug = 'police-murders';
+  root.querySelector = () => node('plain');
+  const document = {getElementById:id => id === 'exhibit-root' ? root : node(id),
+    createElement:() => new Element(), createTextNode:t => t};
   const calls = [];
-  const state = {};
-  const dressing = {};
-  const root = {dataset:{slug:'police-murders'}, querySelector: () => dressing};
-  const document = {getElementById: id => id === 'exhibit-root' ? root : id === 'pm-room-state' ? state : null};
-  let mounted;
-  const bytes = Buffer.from(JSON.stringify({records:[{name:'Fixture C'}]}));
-  const context = {document, window:{location:{search}}, URL, URLSearchParams,
-    crypto:require('node:crypto').webcrypto, Uint8Array,
-    fetch: async path => { calls.push(path); if (path === '/data/police-rooms.json') return {ok:!!index, json:async () => index};
-      return {ok:!!index && !index.missing, arrayBuffer:async () => bytes}; },
-    loadEngine: async () => ({mountExhibit:async (_root, options) => { mounted = options.exhibit.dataPath; }})};
+  const weeks = entries.map(e => e.week_start);
+  let mounted = false;
+  const meta = {approved_weeks:weeks, approved_months:[...new Set(weeks.map(w => w.slice(0,7)))],
+    facets:{race:[{value:'Unknown race',count:2}],gender:[],state:[]}, store_version:'abc'};
+  const location = {search, origin:'https://fixture.test', href:'https://fixture.test/police-murders' + search};
+  const context = {document, window:{location,history:{replaceState(){}}}, URL, URLSearchParams,
+    fetch:async path => {
+      const url = new URL(path, location.origin);
+      calls.push(url);
+      const data = url.searchParams.has('meta') ? meta : {store_version:'abc',
+        records:[{name:'Fixture'}], match_count:1, period_count:1,
+        batch:{number:1,total:1}, totals:{approved_records:3}, period:{complete:true}};
+      return {ok:true,json:async () => data};
+    },
+    loadEngine:async () => ({mountExhibit:async (_root, options) => {
+      mounted = true;
+      if (!options.source?.load) throw Error('source missing');
+      await options.source.load(options.source.initialState);
+      return {setQuery:options.source.load};
+    }})};
   await vm.runInNewContext('(async () => {' + src + '})()', context);
-  if (calls[0] !== '/data/police-rooms.json' || mounted !== expected || (message && state.textContent !== message))
-    throw Error(JSON.stringify({search,calls,mounted,state}));
+  if (message) {
+    if (mounted || node('pm-room-state').textContent !== message) throw Error('invalid room ' + search);
+  } else {
+    const query = calls[1]?.searchParams;
+    if (!mounted || calls.length !== 2 || query.get('from') !== expected[0] ||
+        query.get('to') !== expected[1] || query.get('v') !== 'abc')
+      throw Error('query ' + search + ' ' + calls.join(','));
+  }
 }
 (async () => {
-  await run('', null, undefined, 'No approved room yet');
+  await run('', ['2026-09-07','2026-09-13']);
+  await run('?room=2026-08-03', ['2026-08-03','2026-08-09']);
   for (const value of ['2026-08-10','../x','2026-8-1','<script>'])
-    await run('?room=' + encodeURIComponent(value), entries, undefined, 'This room is not approved or does not exist');
-  const hash = require('node:crypto').createHash('sha256').update(JSON.stringify({records:[{name:'Fixture C'}]})).digest('hex');
-  const good = {records:entries.records.map(e => ({...e, sha256:hash}))};
-  await run('', good, '/data/police-latest-week.json');
-  await run('?room=2026-08-03', good, '/data/police-week-2026-08-03.json');
-  const bad = {records:good.records.map(e => ({...e, sha256:'0'.repeat(64)}))};
-  await run('', bad, undefined, 'This room is not approved or does not exist');
-  await run('?room=2026-08-03', bad, undefined, 'This room is not approved or does not exist');
-  await run('', {...good, missing:true}, undefined, 'This room is not approved or does not exist');
-  await run('?room=2026-08-03', {...good, missing:true}, undefined, 'This room is not approved or does not exist');
+    await run('?room=' + encodeURIComponent(value), null, 'This room is not approved or does not exist');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 NODE;
     $out = []; $exit = 0;
     exec('node -e ' . escapeshellarg($adapterTest) . ' '
         . escapeshellarg("$root/exhibits/police-murders/exhibit.js") . ' '
         . escapeshellarg(json_encode(['records'=>$entries], JSON_THROW_ON_ERROR)) . ' 2>&1', $out, $exit);
-    check($exit === 0, '1–3 adapter selection and fetch isolation ' . implode(' ', $out));
+    check($exit === 0, '1–3 query source and room presets ' . implode(' ', $out));
     $badEntries = $entries;
     $badEntries[0]['sha256'] = str_repeat('0', 64);
     writeJson("$data/police-rooms.json", ['records'=>$badEntries]);
