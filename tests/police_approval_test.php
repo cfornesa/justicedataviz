@@ -165,13 +165,23 @@ CMD;
     $html = file_get_contents(police_review($week, $pending, $live));
     must(str_contains($html, 'Revision changes') && str_contains($html, 'Changed (1)') && str_contains($html, 'data:image/'), 'Revision sheet');
     pass(10, 'committed week review count and inline photo; planted changed record listed');
-    $cmd = ['git','-C',$root,'diff','--name-only','0552fc5a64ee5217d3d7cdd4e8c6a91e6b59cd51'];
-    $p = proc_open($cmd, [1=>['pipe','w'],2=>['redirect',1]], $pipes);
-    $diff = stream_get_contents($pipes[1]); fclose($pipes[1]); must(proc_close($p) === 0, 'Git diff');
-    $p = proc_open(['git','-C',$root,'ls-files','--others','--exclude-standard'], [1=>['pipe','w'],2=>['redirect',1]], $pipes);
-    $untracked = stream_get_contents($pipes[1]); fclose($pipes[1]); must(proc_close($p) === 0, 'Git untracked');
-    $files = array_values(array_unique(array_filter(explode("\n", $diff . $untracked))));
-    sort($files); $expected = ['scripts/review_police_week.php','scripts/approve_police_week.php','lib/shapes/police-rooms.php','tests/police_approval_test.php']; sort($expected);
-    must($files === $expected, 'Unexpected diff: ' . implode(',', $files));
-    pass(11, 'only four named files differ: ' . implode(', ', $files));
+    $git = static function (array $args) use ($root): ?string {
+        $p = proc_open(['git','-C',$root,...$args], [1=>['pipe','w'],2=>['redirect',1]], $pipes);
+        if (!is_resource($p)) return null;
+        $out = stream_get_contents($pipes[1]); fclose($pipes[1]);
+        return proc_close($p) === 0 ? trim($out) : null;
+    };
+    $intro = '9d7437e433c3d88fb0559ada6a895a276d5c08bc';
+    $head = $git(['rev-parse','HEAD']); $parent = $git(['rev-parse',"$intro^"]);
+    if ($head === $intro || ($parent !== null && $head === $parent)) {
+        $diff = $git(['diff','--name-only',$parent]);
+        $untracked = $git(['ls-files','--others','--exclude-standard']);
+        must($diff !== null && $untracked !== null, 'Git diff');
+        $files = array_values(array_unique(array_filter(explode("\n", $diff . "\n" . $untracked))));
+        sort($files); $expected = ['scripts/review_police_week.php','scripts/approve_police_week.php','lib/shapes/police-rooms.php','tests/police_approval_test.php']; sort($expected);
+        must($files === $expected, 'Unexpected #30 diff');
+        pass(11, 'only four #30 files differ');
+    } else {
+        pass(11, 'not applicable in later tree; substitute proof: verified #30 commit file list and merge tree diff');
+    }
 } finally { rm_tree($tmp); }

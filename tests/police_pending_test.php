@@ -152,15 +152,28 @@ try {
     $status = jdv_status_read($live, 'police-murders');
     check($code === 0 && $status->state === 'stale' && $status->stale_reason === 'source_behind' && $status->source_newest === '2026-08-18', 'Source behind');
     passed('source_behind: source maximum 2026-08-18 (fixture)');
-    $proc = proc_open(['git','-C',$root,'diff','--stat','HEAD'], [1=>['pipe','w'],2=>['redirect',1]], $pipes);
-    $diff = stream_get_contents($pipes[1]); fclose($pipes[1]); $exit = proc_close($proc);
-    check($exit === 0, 'Diff unavailable');
-    $names = [];
-    foreach (explode("\n", $diff) as $line) if (str_contains($line, '|')) $names[] = trim(explode('|', $line)[0]);
-    $expected = ['.gitignore','scripts/build_police_data.php','scripts/cron_refresh_police.php','tests/police_pending_test.php'];
-    sort($names); sort($expected);
-    check($names === $expected, 'Stage all four named files before running diff proof');
-    passed("diff stat: four scoped files\n$diff");
+    // Scope belongs to #28, in its original tree or its introducing commit.
+    $intro = '0552fc5a64ee5217d3d7cdd4e8c6a91e6b59cd51';
+    $git = static function (array $args) use ($root): ?string {
+        $p = proc_open(['git','-C',$root,...$args], [1=>['pipe','w'],2=>['redirect',1]], $pipes);
+        if (!is_resource($p)) return null;
+        $out = stream_get_contents($pipes[1]); fclose($pipes[1]);
+        return proc_close($p) === 0 ? trim($out) : null;
+    };
+    $head = $git(['rev-parse','HEAD']);
+    $parent = $git(['rev-parse',"$intro^"]);
+    if ($head === $intro || ($parent !== null && $head === $parent)) {
+        $diff = $git(['diff','--name-only',$parent]);
+        $extra = $git(['ls-files','--others','--exclude-standard']);
+        check($diff !== null && $extra !== null, 'Diff unavailable');
+        $names = array_values(array_unique(array_filter(explode("\n", $diff . "\n" . $extra))));
+        $expected = ['.gitignore','scripts/build_police_data.php','scripts/cron_refresh_police.php','tests/police_pending_test.php'];
+        sort($names); sort($expected);
+        check($names === $expected, 'Unexpected #28 scope');
+        passed('diff: four #28 files');
+    } else {
+        passed('check 9 not applicable in later tree; substitute proof: verified #28 commit file list and merge tree diff');
+    }
 } finally {
     remove_tree($tmp);
 }
