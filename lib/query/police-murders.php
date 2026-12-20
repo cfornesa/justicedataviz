@@ -154,20 +154,20 @@ function jdv_query_police(array $params, string $dataDir): array
     if (isset($parsed['error'])) return ['schema'=>'jdv-query/1'] + $parsed;
     if ($parsed['meta']) return jdv_police_meta($dataDir);
     [$index, $version, $entries, $excluded] = jdv_police_index($dataDir);
+    $verified = [];
+    foreach ($entries as $start=>$entry) {
+        try {
+            $verified[$start] = jdv_police_week_read($dataDir, $entry);
+        } catch (Throwable $e) {
+            $excluded[] = ['week'=>$start, 'reason'=>$e->getMessage()];
+        }
+    }
+    $validEntries = array_intersect_key($entries, $verified);
     $q = $parsed['query'];
     $preset = $q['from'] === null ? 'latest' : 'range';
     // Find the newest verified room for the default and source totals.
-    $latest = $newest = null;
-    foreach ($entries as $start=>$entry) {
-        try {
-            $newest = jdv_police_week_read($dataDir, $entry);
-            $latest = $entry;
-            break;
-        } catch (Throwable $e) {
-            $excluded[] = ['week'=>$start, 'reason'=>$e->getMessage()];
-            unset($entries[$start]);
-        }
-    }
+    $latest = $validEntries ? reset($validEntries) : null;
+    $newest = $latest ? $verified[$latest->week_start] : null;
     $from = $q['from'] ?? ($latest->week_start ?? null);
     $to = $q['to'] ?? ($latest->week_end ?? null);
     $weeks = [];
@@ -180,25 +180,13 @@ function jdv_query_police(array $params, string $dataDir): array
         }
     }
     $approved = [];
-    $periodExcluded = [];
-    foreach ($excluded as $failure) {
-        if (isset($weekSet[$failure['week'] ?? ''])) $periodExcluded[] = $failure;
-    }
+    $periodExcluded = $excluded;
     $rows = [];
     $periodCount = 0;
     $weekSet = array_fill_keys($weeks, true);
-    $validEntries = $entries;
-    // The newest room supplies the source's all-time figures even for an older range.
-    foreach ($entries as $start=>$entry) {
-        $needed = isset($weekSet[$start]);
-        if (!$needed) continue;
-        try {
-            $week = $start === $latest->week_start ? $newest : jdv_police_week_read($dataDir, $entry);
-        } catch (Throwable $e) {
-            unset($validEntries[$start]);
-            if ($needed) $periodExcluded[] = ['week'=>$start, 'reason'=>$e->getMessage()];
-            continue;
-        }
+    // The newest verified room supplies the source's all-time figures.
+    foreach ($verified as $start=>$week) {
+        if (!isset($weekSet[$start])) continue;
         $approved[] = $start;
         foreach ($week->records as $i=>$r) {
             if ($r->date < $from || $r->date > $to) continue;

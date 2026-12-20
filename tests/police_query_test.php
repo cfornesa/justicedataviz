@@ -748,6 +748,52 @@ function run_query_checks(): int
         }
 
         // ========================================================================
+        // HASH FAILURE REPORTING AND VERIFIED TOTALS
+        // Corrupt only temporary approved files, and restore them even on failure.
+        $entries = json_decode(file_get_contents("$live/police-rooms.json"), false, 512, JSON_THROW_ON_ERROR)->records;
+        usort($entries, static fn($a, $b) => strcmp($b->week_start, $a->week_start));
+        $originals = [];
+        $counts = [];
+        foreach ($entries as $entry) {
+            $path = "$live/{$entry->file}";
+            $originals[$path] = file_get_contents($path);
+            $counts[$entry->week_start] = count(json_decode($originals[$path], false, 512, JSON_THROW_ON_ERROR)->records);
+        }
+        $corrupt = static function ($entry) use ($live, $originals) {
+            $path = "$live/{$entry->file}";
+            file_put_contents($path, $originals[$path] . " ");
+        };
+        $restore = static function () use ($originals) {
+            foreach ($originals as $path=>$bytes) file_put_contents($path, $bytes);
+        };
+        try {
+            $corrupt($entries[0]);
+            $result = query_endpoint($live, []);
+            $failure = ['week'=>$entries[0]->week_start, 'reason'=>'hash_mismatch'];
+            $remaining = $entries[1]->week_start;
+            $remainingRows = array_filter($result['records'], static fn($r) => str_starts_with($r['ref'], $remaining . ':'));
+            record_result('Hash proof: newest failure reported', in_array($failure, $result['period']['excluded_weeks'], true)
+                && $result['match_count'] === $counts[$remaining] && count($remainingRows) === count($result['records']));
+            record_result('Hash proof: panel receives unavailable notice', in_array($failure, $result['period']['excluded_weeks'], true)
+                && $result['period']['complete'] && $result['period']['from'] === $remaining);
+            $restore();
+
+            $corrupt($entries[1]);
+            $corrupt($entries[2]);
+            $expected = array_sum($counts) - $counts[$entries[1]->week_start] - $counts[$entries[2]->week_start];
+            foreach ([1=>'inside', 0=>'outside'] as $i=>$label) {
+                $entry = $entries[$i];
+                $result = query_endpoint($live, ['from'=>$entry->week_start, 'to'=>$entry->week_end]);
+                $failures = $result['period']['excluded_weeks'];
+                record_result("Hash proof: verified total with failure $label range",
+                    $result['totals']['approved_records'] === $expected
+                    && in_array(['week'=>$entries[1]->week_start, 'reason'=>'hash_mismatch'], $failures, true)
+                    && in_array(['week'=>$entries[2]->week_start, 'reason'=>'hash_mismatch'], $failures, true));
+            }
+        } finally {
+            $restore();
+        }
+
         // FINISH
         // ========================================================================
 
