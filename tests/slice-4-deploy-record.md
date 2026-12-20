@@ -8,8 +8,8 @@
 - **Deployed tip (`origin/main` pin):** `531f392de20e363499d894d1c83b79fc0c35511f` (includes Slice 4A–4D, 4E review #32 `FOLLOW-UP CLOSED`, and fixes #38 and #39)
 - **Target:** `https://test.justicedataviz.com` ONLY (`/home/u276695328/jdv-test` and `/home/u276695328/domains/test.justicedataviz.com/public_html`). Live `justicedataviz.com`, `jdv-test-config.php`, `.htaccess`, and `public_html/assets/` were never touched.
 - **Deploy route:** Hostinger hPanel File Manager upload + hPanel Custom Cron Jobs (`hpanel.hostinger.com`).
-- **Status at this commit:** **STOPPED AT STEP 7** — waiting for owner Step 8 approval of week `2026-08-10`. This lane did **NOT** run `approve_police_week.php` (not even `--dry-run`). Steps 8–10 and post-approval parts of Checks 1 & 3 remain pending continuation after owner approval.
-- **Issue comments:** Start record `#issuecomment-7881884906`; Steps 1–2 `#issuecomment-7882050480`; Steps 3–5 `#issuecomment-7882084938`.
+- **Status at this commit:** **COMPLETE (Steps 1–10)** — week `2026-08-10` approved under owner decision `#issuecomment-7882424173` and runner direction `#issuecomment-7882435834`, published to `test.justicedataviz.com`, and verified. Issue #33 stays open for Muse's verification and close.
+- **Issue comments:** Start record `#issuecomment-7881884906`; Steps 1–2 `#issuecomment-7882050480`; Steps 3–5 `#issuecomment-7882084938`; Step 7 stop `#issuecomment-7882182878`; Owner approval `#issuecomment-7882424173`; Step 8 runner direction `#issuecomment-7882435834`; Step 8 approval run `#issuecomment-7882477328`.
 
 ## Preconditions verified
 
@@ -217,7 +217,7 @@ police-murders published
 
 ### Check 1 — Police cron entry identical before and after
 - **Pre-approval (at Step 7 stop):** **PASS** (exact string match; 3 standing jobs, 0 temp jobs).
-- **Final (Step 10, after owner approval):** Pending Step 8 continuation.
+- **Final (Step 10, after approval):** **PASS** — exact character-for-character match to Step 1 (see Step 10 below).
 
 ### Check 2 — Pending store not web-served & unapproved room files return 404
 - **Result:** **PASS** (all 11 plain GETs returned `404`):
@@ -240,7 +240,7 @@ police-murders published
   - `/police-murders?view=plain&room=2026-08-03`: HTTP `200`, `No approved room yet` present (`1` match).
   - `/police-murders?view=plain&room=2026-08-10`: HTTP `200`, `No approved room yet` present (`1` match).
   - Zero `police-*.json` room files reachable under `/data/`.
-- **Post-approval:** Pending owner Step 8 continuation.
+- **Post-approval:** **PASS** (see Steps 9–10 below) — `police-rooms.json`, `police-week-2026-08-10.json`, and `police-latest-week.json` all return HTTP `200` with matching SHA-256 hashes; `/police-murders` renders the approved room in 3D with `0` JS errors and `0` failed network requests; `/police-murders?view=plain` shows `Approved rooms`, `2026-08-10 to 2026-08-16 · 20 records`, `20` table rows, and zero mention of `2026-08-03`; `?view=plain&room=2026-08-03` shows `This room is not approved or does not exist`.
 
 ### Check 4 — All routes HTTP 200 (`/does-not-exist` 404)
 - **Result:** **PASS**
@@ -271,20 +271,126 @@ Temp jobs `O`–`T` piped each key from `jdv-test-config.php` directly into `gre
 
 ---
 
-## Owner Step 8 — Pending
+## Step 8 — Approval run (under owner decision `#issuecomment-7882424173` & direction `#issuecomment-7882435834`)
 
-The owner reads `/home/u276695328/jdv-test/var/pending/police/review-2026-08-10.html` (via hPanel File Manager) and runs the one-shot approve cron job himself (236 chars):
+- **Owner decision (`#issuecomment-7882424173`):** Approve week `2026-08-10` as it stands. No photo is withheld.
+- **Runner direction (`#issuecomment-7882435834`):** Antigravity deploy lane executes the one-shot approve cron job mechanically under the recorded approval.
+- **Temp Job U (schedule `0 0 1 1 *`, triggered `Run now`):**
+  - Fired: `Last run: 2026-12-20 01:15:06` (`2026-12-20T07:15:06Z`)
+  - Exact command (no `--withhold`, 236 chars):
+    ```sh
+    /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/approve_police_week.php --week=2026-08-10 --live-dir=$D/public_html/data >>approve.log 2>&1'
+    ```
+  - Deleted immediately after firing (`countAfterDeleteU: 3`).
+- **`approve.log` verbatim output** (read via Temp Job V, `Last run: 2026-12-20 01:15:37`, deleted immediately, `countAfterDeleteV: 3`):
+  ```text
+  Room approved; database updated
+  ```
 
-```sh
-/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/approve_police_week.php --week=2026-08-10 --live-dir=$D/public_html/data >>approve.log 2>&1'
+---
+
+## Step 9 — Post-approval records & unapproved room absence
+
+### Published JSON files (all HTTP `200`, `server: hcdn`, `x-hcdn-cache-status: DYNAMIC`)
+
+| URL | Bytes | `updated` | `updated_at` | Records | SHA-256 (origin disk = HTTPS) |
+| --- | ---: | --- | --- | ---: | --- |
+| `https://test.justicedataviz.com/data/police-rooms.json` | 1,064 | `2026-12-20` | `2026-12-20T07:15:06Z` | 1 room | `956e88fa0f1e65fac4706bea1ec2018358e1daab7b5433a4976db65c61624e9b` |
+| `https://test.justicedataviz.com/data/police-week-2026-08-10.json` | 10,602 | `2026-12-20` | `2026-12-20T06:44:59Z` | 20 | `82e9954b643b49bb4b8293c14bd45a23a84954ca060991ea37d541d02a89e163` |
+| `https://test.justicedataviz.com/data/police-latest-week.json` | 10,602 | `2026-12-20` | `2026-12-20T06:44:59Z` | 20 | `82e9954b643b49bb4b8293c14bd45a23a84954ca060991ea37d541d02a89e163` |
+
+Cross-checks: `totals.rooms == 1` (`True`), `2026-08-03` absent from index (`True`), `sha256(room) == sha256(latest)` (`True`), `sha256(room) == police-rooms.json[0].sha256` (`True`), `room.content_sha256 == police-rooms.json[0].pull_sha256` (`5e2f0262dd4d79d5e0dfdce8f360ff08b392c77348960d2d734f70e636568a9f`, `True`), `photos_withheld == 0` (`True`).
+
+### `police-rooms.json` verbatim
+
+```json
+{
+    "source": {
+        "name": "Mapping Police Violence",
+        "url": "https://mappingpoliceviolence.org/",
+        "release": null
+    },
+    "credit": "Data: Mapping Police Violence",
+    "coverage": {
+        "start": "2026-08-10",
+        "end": "2026-08-16"
+    },
+    "totals": {
+        "rooms": 1,
+        "records": 20
+    },
+    "records": [
+        {
+            "week_start": "2026-08-10",
+            "week_end": "2026-08-16",
+            "month": "2026-08",
+            "file": "police-week-2026-08-10.json",
+            "count": 20,
+            "sha256": "82e9954b643b49bb4b8293c14bd45a23a84954ca060991ea37d541d02a89e163",
+            "pull_sha256": "5e2f0262dd4d79d5e0dfdce8f360ff08b392c77348960d2d734f70e636568a9f",
+            "approved_at": "2026-12-20T07:15:06Z",
+            "revision": 1,
+            "previous_sha256": null,
+            "photos_withheld": 0
+        }
+    ],
+    "schema": "jdv-data/1",
+    "exhibit": "police-murders",
+    "layer": "rooms_index",
+    "updated": "2026-12-20",
+    "updated_at": "2026-12-20T07:15:06Z"
+}
 ```
 
-Steps 9 and 10 (recording index, room file, latest file, photos, `exhibits.updated_at`, confirming `2026-08-03` absent, and re-reading the Police cron entry) wait for the owner's approval record on Issue #33.
+### Published photos (all HTTP `200`, `content-type: image/jpeg`)
+
+| URL | Origin disk bytes / SHA-256 (Temp Job V, matches Step 5) | HTTPS `hcdn`-served bytes / SHA-256 (`curl`) |
+| --- | --- | --- |
+| `https://test.justicedataviz.com/data/img/police/5508f38fc0baf53fa78c8e6c0578ff9d6a98c9fc.jpg` | `36,416` B / `bde0e1e1d4848a12307cebf450f4acdf5d00538df91aa43633ba68b1913beaab` | `30,016` B / `6b20f116f7db58cf70873369775afe629d3cc88729e82f495167dd22c4abc71f` |
+| `https://test.justicedataviz.com/data/img/police/9212dc88bf5bbd089ce2c4072badb5f9ff6e670a.jpg` | `37,809` B / `bb7bc459089c7f9d36d253653b7b90dd71ce6a60241c89be662ebf0a0d9ebf51` | `43,953` B / `de715425eb312337c54b91c444507e6269f0e844eace9db8b8302a8b6ac9d2e9` |
+| `https://test.justicedataviz.com/data/img/police/c844c8ea3f433feeb82c43461a64ae9ccb026501.jpg` | `65,720` B / `4403acfd9e67e6ec3471492bbf47638ace2290a5794b9608b1cfb7c587f009e6` | `72,131` B / `1e0208a51bbced1ab195a205042abe1728569ca716b31c37bf102858b0616671` |
+
+*Host note:* All 3 files on origin disk match their Step 5 pre-gate SHA-256s byte-for-byte. Over HTTPS, Hostinger's CDN (`server: hcdn`, `x-hcdn-cache-status: EXPIRED`, no `etag`/`last-modified`) returns valid baseline JPEG image data (`400x500`, `399x501`, `1300x757`) with re-encoded byte lengths.
+
+### `exhibits.updated_at` and rendered pages
+
+- **`exhibits.updated_at` for `police-murders`:** **`2026-12-20 07:15:06`** (`2026-12-20 07:15 UTC`, changed from `2026-12-20 01:04:54`), verified via `datetime="2026-12-20 07:15:06"` on `/police-murders`, `/police-murders/embed`, and `/sources`.
+- **`/police-murders` (browser):** HTTP `200`, `#pm-room-state` empty/hidden, `.pm-room-dressing` = `2026-08-10 to 2026-08-16 · Approved 2026-12-20T07:15:06Z`, `#pm-room-list` = `2026-08` / `2026-08-10 to 2026-08-16 · 20 records` (`href="?room=2026-08-10"`), visible `<canvas>` (`954×507.22`), Count Wall = `This window: 20 · All time: 15550`, `0` JS console/page errors, `0` failed network requests.
+- **`/police-murders?view=plain` (`curl`):** HTTP `200`, `Approved rooms` present, `2026-08-10 to 2026-08-16 · 20 records` present, `20` table rows, `2026-08-03` absent (`False`).
+- **`/police-murders?view=plain&room=2026-08-03` (`curl`):** HTTP `200`, `This room is not approved or does not exist`.
+
+### Unapproved `2026-08-03` room & pending store (all HTTP `404`)
+
+- `404 https://test.justicedataviz.com/data/police-week-2026-08-03.json`
+- `404 https://test.justicedataviz.com/data/img/police/0ce4e7f0d6de6e03a91848fd50613da54827c7f8.jpg`
+- `404 https://test.justicedataviz.com/data/img/police/22fe09dbb07b89e025627664fb9bb972b964fd12.jpg`
+- `404 https://test.justicedataviz.com/data/img/police/5b146e79af97a6d1c1d2e3edc4d1c59b0b5d7aa2.jpg`
+- `404 https://test.justicedataviz.com/data/img/police/7d5b72c78454d71cc093a1422fc40cc572b4f05c.png`
+- `404 https://test.justicedataviz.com/data/img/police/908447dadd14de3c54726a71655537c8ba1cdd5f.jpg`
+- `404 https://test.justicedataviz.com/data/img/police/d72198257dcd4594c4012520594169229323265f.jpg`
+- `404 https://test.justicedataviz.com/data/img/police/d7900246f9768d8c5cc1f55fac2a683179a6e373.jpg`
+- `404 https://test.justicedataviz.com/var/pending/police/police-week-2026-08-03.json`
+- `404 https://test.justicedataviz.com/var/pending/police/police-week-2026-08-10.json`
+- `404 https://test.justicedataviz.com/var/pending/police/review-2026-08-10.html`
+
+### Post-approval Check 4 — All routes HTTP `200` (`/does-not-exist` `404`)
+
+- `200` on `/`, `/sources`, `/police-murders`, `/police-murders?view=plain`, `/police-murders/embed`, `/government-killings`, `/gaza`, `/media-mentions`, `/ice`, `/incarceration`; `404` on `/does-not-exist`.
+
+---
+
+## Step 10 — Final Police cron entry comparison
+
+Reloaded `https://hpanel.hostinger.com/websites/test.justicedataviz.com/advanced/cron-jobs` after deleting Temp Jobs U and V (`count = 3`, zero temp jobs remain):
+
+- **Step 1 (BEFORE):** `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (`Last run: 2026-12-19 19:04:49`)
+- **Step 10 (AFTER):** `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (`Last run: 2026-12-19 19:04:49`)
+- **Comparison:** **EXACT MATCH** character-for-character. Standing Gaza (`0 12 * * *`, `Not run yet`) and Media (`30 14 * * 1`, `Not run yet`) jobs also unchanged.
 
 ---
 
 ## Checked / Not Checked / Assumptions or Unverified
 
-- **Checked:** `origin/main` pin `531f392de20e363499d894d1c83b79fc0c35511f`; closed preconditions (#24, #25, #32, #28) & Slice 3 scorecard; empty `public/assets/engine/` diff; standing cron list before & after Step 7 stop; upload & SHA-256 verification of all 10 deployed files; `var/pending/police/` outside `public_html` + 404 probe & removal; `refresh_exhibit_body.php` dry-run and real run (`rows_affected=1`); R11 move of 5 pre-gate files with matching before/after SHA-256; Step 6 standing Police cron run (`state=new`, `2026-08-10..2026-08-16`) + `--week=2026-08-03` (25 records) into pending; Step 7 `review-2026-08-10.html` generation, SHA-256, File Manager visibility, and 404 check; Checks 2, 3 (pre-approval), 4, and 5 (counts only, `host=1` isolated to `jdv-test/lib/db.php`).
-- **Not run / pending:** Steps 8, 9, and 10 (owner approval + post-approval verification); post-approval part of Check 3; anything on live `justicedataviz.com`; browser walk (Slice 4H).
-- **Assumptions / notes:** `review-2026-08-10.html` has mode `0600` (from `tempnam()`), readable by the hPanel File Manager owner account `u276695328` and never web-served. `status/police-murders.json` carries `"run_place": "local"` after the Step 6 Part B direct `build_police_data.php` run; the next scheduled `cron_refresh_police.php` run will restore `"run_place": "host"`. All temporary cron jobs (A–T) were deleted immediately after capture; 3 standing jobs remain.
+- **Checked:** `origin/main` pin `531f392de20e363499d894d1c83b79fc0c35511f`; closed preconditions (#24, #25, #32, #28) & Slice 3 scorecard; empty `public/assets/engine/` diff; standing cron list before Step 1, at Step 7 stop, and after Step 10; upload & SHA-256 verification of all 10 deployed files; `var/pending/police/` outside `public_html` + 404 probe & removal; `refresh_exhibit_body.php` dry-run and real run (`rows_affected=1`); R11 move of 5 pre-gate files with matching before/after SHA-256; Step 6 standing Police cron run (`state=new`, `2026-08-10..2026-08-16`) + `--week=2026-08-03` (25 records) into pending; Step 7 `review-2026-08-10.html` generation, SHA-256, File Manager visibility, and 404 check; Step 8 owner approval (`#issuecomment-7882424173`), runner direction (`#issuecomment-7882435834`), Temp Job U execution (`Room approved; database updated`), and immediate deletion; Step 9 index/room/latest hashes, 3 public photos (disk + `hcdn`), `exhibits.updated_at` (`2026-12-20 07:15:06`), `/police-murders` 3D render (`0` JS/network errors), Plain View checks, and 11 `404` checks for `2026-08-03` and pending store; Step 10 exact Police cron match; Check 4 HTTP 200 sweep (pre- and post-approval); Check 5 credential grep counts (`public_html=0` all 4 keys; `jdv-test=0` for `username`/`database`/`password` and `1` for `host` strictly in `jdv-test/lib/db.php`).
+- **Not run / out of scope:** Anything on live `justicedataviz.com`; browser walk (Slice 4H); phone viewport visual walk of the approved room; scheduled Monday `0 8 * * 1` firing against the now-approved index.
+- **Assumptions / notes:** `review-2026-08-10.html` has mode `0600` (from `tempnam()`), readable by the File Manager owner account `u276695328` and never web-served. `status/police-murders.json` carries `"run_place": "local"` after the Step 6 Part B direct `build_police_data.php` run; the next scheduled `cron_refresh_police.php` run will restore `"run_place": "host"`. Hostinger's `hcdn` CDN re-encodes served `image/jpeg` bytes in transit; origin disk bytes match Step 5 SHA-256s identically. All temporary cron jobs (A–V) were deleted immediately after capture; 3 standing jobs remain.
