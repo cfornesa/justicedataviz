@@ -58,19 +58,19 @@ class DeterministicRandom
 {
     private int $seed;
     private int $state;
-    
+
     public function __construct(int $seed)
     {
         $this->seed = $seed;
         $this->state = $seed;
     }
-    
+
     public function nextInt(int $min, int $max): int
     {
         $this->state = (1103515245 * $this->state + 12345) & 0x7fffffff;
         return $min + ($this->state % ($max - $min + 1));
     }
-    
+
     public function choice(array $array): mixed
     {
         $index = $this->nextInt(0, count($array) - 1);
@@ -89,8 +89,8 @@ function generateFirstName(string $gender, DeterministicRandom $rng): string
         return $rng->choice(FIRST_NAMES_FEMALE);
     } else {
         // Unknown gender - pick from either
-        return $rng->nextInt(0, 1) === 0 
-            ? $rng->choice(FIRST_NAMES_MALE) 
+        return $rng->nextInt(0, 1) === 0
+            ? $rng->choice(FIRST_NAMES_MALE)
             : $rng->choice(FIRST_NAMES_FEMALE);
     }
 }
@@ -134,7 +134,7 @@ function generateRecord(string $weekStart, int $index, DeterministicRandom $rng)
 {
     $race = $rng->choice(RACES);
     $gender = $rng->choice(GENDERS);
-    
+
     return [
         'name' => generateFirstName($gender, $rng) . ' ' . $rng->choice(LAST_NAMES),
         'age' => generateAge($rng),
@@ -156,11 +156,11 @@ function generateWeek(string $weekStart, int $weekIndex, int $recordsPerWeek, De
 {
     $records = [];
     $baseIndex = $weekIndex * $recordsPerWeek;
-    
+
     for ($i = 0; $i < $recordsPerWeek; $i++) {
         $records[] = generateRecord($weekStart, $baseIndex + $i, $rng);
     }
-    
+
     return $records;
 }
 
@@ -170,12 +170,12 @@ function generateWeek(string $weekStart, int $weekIndex, int $recordsPerWeek, De
 function isPublicDirectory(string $path): bool
 {
     $normalized = realpath($path) ?: $path;
-    
+
     // Check if path contains /public/ or /public_html/
     if (str_contains($normalized, '/public/') || str_contains($normalized, '/public_html/')) {
         return true;
     }
-    
+
     // Also check if it's directly under a directory named public or public_html
     $parts = explode(DIRECTORY_SEPARATOR, $normalized);
     foreach ($parts as $i => $part) {
@@ -186,7 +186,7 @@ function isPublicDirectory(string $path): bool
             }
         }
     }
-    
+
     return false;
 }
 
@@ -196,12 +196,12 @@ function isPublicDirectory(string $path): bool
 function writeFitFile(string $path, string $content): void
 {
     $fullContent = FIT_MARKER . "\n" . $content;
-    
+
     $dir = dirname($path);
     if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
         throw new RuntimeException("Cannot create directory: $dir");
     }
-    
+
     if (file_put_contents($path, $fullContent) === false) {
         throw new RuntimeException("Cannot write file: $path");
     }
@@ -216,38 +216,38 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
     if (isPublicDirectory($outputDir)) {
         throw new RuntimeException("Refusing to write under public/ or public_html/ directory: $outputDir");
     }
-    
+
     // Create output directory
     if (!is_dir($outputDir) && !mkdir($outputDir, 0755, true)) {
         throw new RuntimeException("Cannot create output directory: $outputDir");
     }
-    
+
     $rng = new DeterministicRandom($seed);
-    
+
     // Calculate number of weeks needed
     // We want approximately 690 weeks with ~15550 total records
     // 15550 / 690 ≈ 22.5 records per week, but we need integer records
     // Let's use a mix of weeks with different record counts for realism
-    
+
     $recordsPerWeekOptions = [20, 21, 22, 23, 24, 25];
     $totalRecords = 0;
     $weeks = [];
     $weekStart = '2013-01-07'; // First Monday of 2013
     $endDate = '2026-12-28'; // Near end of 2026
-    
+
     $weekIndex = 0;
     while (strtotime($weekStart) <= strtotime($endDate) && $totalRecords < $targetRecords) {
         $recordsThisWeek = $rng->choice($recordsPerWeekOptions);
-        
+
         // Don't exceed target
         if ($totalRecords + $recordsThisWeek > $targetRecords) {
             $recordsThisWeek = $targetRecords - $totalRecords;
         }
-        
+
         if ($recordsThisWeek <= 0) {
             break;
         }
-        
+
         $weekEnd = date('Y-m-d', strtotime($weekStart . ' +6 days'));
         $weeks[] = [
             'start' => $weekStart,
@@ -255,12 +255,12 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'records' => generateWeek($weekStart, $weekIndex, $recordsThisWeek, $rng),
             'record_count' => $recordsThisWeek,
         ];
-        
+
         $totalRecords += $recordsThisWeek;
         $weekStart = date('Y-m-d', strtotime($weekStart . ' +7 days'));
         $weekIndex++;
     }
-    
+
     // Write each week file
     foreach ($weeks as $weekData) {
         $week = [
@@ -290,12 +290,12 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'updated' => $weekData['end'],
             'updated_at' => $weekData['end'] . 'T12:00:00Z',
         ];
-        
+
         $json = json_encode($week, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         $filename = $outputDir . '/police-week-' . $weekData['start'] . '.json';
         writeFitFile($filename, $json);
     }
-    
+
     // Write police-rooms.json index
     $indexRecords = [];
     foreach ($weeks as $weekData) {
@@ -326,9 +326,9 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'updated' => $weekData['end'],
             'updated_at' => $weekData['end'] . 'T12:00:00Z',
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        
+
         $hash = hash('sha256', $json);
-        
+
         $indexRecords[] = (object)[
             'week_start' => $weekData['start'],
             'week_end' => $weekData['end'],
@@ -343,12 +343,12 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'photos_withheld' => 0,
         ];
     }
-    
+
     // Sort index records by week_start descending (newest first)
     usort($indexRecords, function($a, $b) {
         return strcmp($b->week_start, $a->week_start);
     });
-    
+
     $index = [
         'source' => (object)[
             'name' => 'Mapping Police Violence',
@@ -371,10 +371,10 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
         'updated' => $weeks[0]['end'],
         'updated_at' => $weeks[0]['end'] . 'T12:00:00Z',
     ];
-    
+
     $indexJson = json_encode($index, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
     writeFitFile($outputDir . '/police-rooms.json', $indexJson);
-    
+
     // Write latest-week symlink target
     if (!empty($weeks)) {
         $latestWeek = end($weeks);
@@ -405,10 +405,10 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'updated' => $latestWeek['end'],
             'updated_at' => $latestWeek['end'] . 'T12:00:00Z',
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        
+
         writeFitFile($outputDir . '/police-latest-week.json', $latestJson);
     }
-    
+
     echo "Fit store created in: $outputDir\n";
     echo "Total records: $totalRecords\n";
     echo "Total weeks: " . count($weeks) . "\n";
@@ -421,9 +421,9 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
         fwrite(STDERR, "Usage: php build_fit_store.php /path/to/output/directory\n");
         exit(1);
     }
-    
+
     $outputDir = rtrim($argv[1], '/');
-    
+
     try {
         build_fit_store($outputDir);
         exit(0);
