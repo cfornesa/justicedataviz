@@ -3,18 +3,18 @@ declare(strict_types=1);
 
 /**
  * Slice 4D — Gate and Exhibit Checks (Issue #31, Milestone 5)
- * 
+ *
  * Black-box attacks on scratch folders for Police Murders Exhibit.
  * Runs with PHP CLI, no database, no network.
- * 
+ *
  * Builds a scratch live folder and a scratch pending store from the
  * committed Police fixtures and runs the real scripts from Issues #28
  * and #29 against them.
- * 
+ *
  * NEVER reads the repo's public/data as a write target.
- * 
+ *
  * Usage: php tests/police_gate_check.php
- * 
+ *
  * Output: 10 check results (PASS/FAIL) with defect reports.
  */
 
@@ -207,14 +207,14 @@ function run_all_checks(): array
         // Build a good pending week from fixture
         // Add content_sha256 to make it a valid pending file
         $week = JDV_FIXTURE_WEEK;
-        
+
         // We need to use the actual jdv_police_hash function from build_police_data.php
         require_once JDV_ROOT . '/scripts/build_police_data.php';
-        
+
         $goodWeek = clone $fixture;
         $goodWeek->content_sha256 = jdv_police_hash($goodWeek->coverage, $goodWeek->records);
         file_put_contents("$pending/police-week-$week.json", json_encode($goodWeek, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-        
+
         // Also store the hash for later use
         $correctHash = $goodWeek->content_sha256;
 
@@ -228,17 +228,17 @@ function run_all_checks(): array
         try {
             $badPending = "$tmp/bad-pending";
             mkdir($badPending, 0700);
-            
+
             // Try to approve a week that doesn't exist in pending
             require_once JDV_ROOT . '/scripts/approve_police_week.php';
-            
+
             $failed = false;
             try {
                 police_approve('2026-01-01', $live, $badPending, [], false, function() {});
             } catch (Throwable $e) {
                 $failed = true;
             }
-            
+
             if ($failed) {
                 $check['status'] = 'PASS';
             } else {
@@ -260,7 +260,7 @@ function run_all_checks(): array
             } catch (Throwable $e) {
                 $failed = true;
             }
-            
+
             if ($failed) {
                 $check['status'] = 'PASS';
             } else {
@@ -279,14 +279,14 @@ function run_all_checks(): array
             $badPending2 = "$tmp/bad-pending2";
             mkdir($badPending2, 0700);
             file_put_contents("$badPending2/police-week-$week.json", 'corrupted json');
-            
+
             $failed = false;
             try {
                 police_approve($week, $live, $badPending2, [], false, function() {});
             } catch (Throwable $e) {
                 $failed = true;
             }
-            
+
             if ($failed) {
                 $check['status'] = 'PASS';
             } else {
@@ -306,20 +306,20 @@ function run_all_checks(): array
             $badHashWeek = clone $goodWeek;
             $badHashWeek->content_sha256 = '0000000000000000000000000000000000000000000000000000000000000000';
             file_put_contents("$pending/police-week-$week.json", json_encode($badHashWeek, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
-            
+
             $failed = false;
             try {
                 police_approve($week, $live, $pending, [], false, function() {});
             } catch (Throwable $e) {
                 $failed = true;
             }
-            
+
             if ($failed) {
                 $check['status'] = 'PASS';
             } else {
                 $check['defect'] = 'Gate accepted pending with wrong content hash';
             }
-            
+
             // Restore good pending
             file_put_contents("$pending/police-week-$week.json", json_encode($goodWeek, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         } catch (Throwable $e) {
@@ -333,18 +333,18 @@ function run_all_checks(): array
         $check = ['id' => 5, 'name' => 'Gate approves valid pending', 'status' => 'FAIL', 'defect' => null];
         try {
             $before = dir_hashes($live);
-            
+
             police_approve($week, $live, $pending, [], false, function() {});
-            
+
             $after = dir_hashes($live);
-            
+
             // Should have written: police-week-2026-08-10.json, police-latest-week.json, police-rooms.json
             $expectedFiles = [
                 "police-week-$week.json",
                 'police-latest-week.json',
                 'police-rooms.json',
             ];
-            
+
             $allPresent = true;
             foreach ($expectedFiles as $f) {
                 if (!is_file("$live/$f")) {
@@ -352,13 +352,13 @@ function run_all_checks(): array
                     break;
                 }
             }
-            
+
             // Check police-rooms.json structure
             $indexPath = "$live/police-rooms.json";
             if (is_file($indexPath)) {
                 $indexJson = file_get_contents($indexPath);
                 $index = json_decode($indexJson, false, 512, JSON_THROW_ON_ERROR);
-                
+
                 $hasWeek = false;
                 foreach ($index->records ?? [] as $entry) {
                     if ($entry->week_start === $week) {
@@ -366,7 +366,7 @@ function run_all_checks(): array
                         break;
                     }
                 }
-                
+
                 if ($allPresent && $hasWeek && $before !== $after) {
                     $check['status'] = 'PASS';
                 } else {
@@ -391,7 +391,7 @@ function run_all_checks(): array
             } else {
                 $indexJson = file_get_contents($indexPath);
                 $index = json_decode($indexJson, false, 512, JSON_THROW_ON_ERROR);
-                
+
                 $allFilesExist = true;
                 foreach ($index->records as $entry) {
                     $filePath = "$live/$entry->file";
@@ -401,7 +401,7 @@ function run_all_checks(): array
                         break;
                     }
                 }
-                
+
                 if ($allFilesExist) {
                     $check['status'] = 'PASS';
                 }
@@ -419,7 +419,7 @@ function run_all_checks(): array
             $indexPath = "$live/police-rooms.json";
             $indexJson = file_get_contents($indexPath);
             $index = json_decode($indexJson, false, 512, JSON_THROW_ON_ERROR);
-            
+
             $allHashesValid = true;
             foreach ($index->records as $entry) {
                 $filePath = "$live/$entry->file";
@@ -432,7 +432,7 @@ function run_all_checks(): array
                     }
                 }
             }
-            
+
             if ($allHashesValid) {
                 $check['status'] = 'PASS';
             }
@@ -452,7 +452,7 @@ function run_all_checks(): array
             } else {
                 $weekJson = file_get_contents($weekFile);
                 $weekData = json_decode($weekJson, false, 512, JSON_THROW_ON_ERROR);
-                
+
                 $allHaveDate = true;
                 foreach ($weekData->records as $record) {
                     if (!property_exists($record, 'date') || empty($record->date)) {
@@ -461,7 +461,7 @@ function run_all_checks(): array
                         break;
                     }
                 }
-                
+
                 if ($allHaveDate) {
                     $check['status'] = 'PASS';
                 }
@@ -479,7 +479,7 @@ function run_all_checks(): array
             $weekFile = "$live/police-week-$week.json";
             $weekJson = file_get_contents($weekFile);
             $weekData = json_decode($weekJson, false, 512, JSON_THROW_ON_ERROR);
-            
+
             $allPathsSafe = true;
             foreach ($weekData->records as $record) {
                 if (isset($record->image_cached) && is_string($record->image_cached)) {
@@ -498,7 +498,7 @@ function run_all_checks(): array
                     }
                 }
             }
-            
+
             if ($allPathsSafe) {
                 $check['status'] = 'PASS';
             }
@@ -520,17 +520,17 @@ function run_all_checks(): array
                 $modifiedWeek->content_sha256 = jdv_police_hash($modifiedWeek->coverage, $modifiedWeek->records);
                 file_put_contents("$pending/police-week-$week.json", json_encode($modifiedWeek, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             }
-            
+
             // Try to approve - should detect as revision
             $beforeLive = dir_hashes($live);
             police_approve($week, $live, $pending, [], false, function() {});
             $afterLive = dir_hashes($live);
-            
+
             // Check that the index now shows revision > 1
             $indexPath = "$live/police-rooms.json";
             $indexJson = file_get_contents($indexPath);
             $index = json_decode($indexJson, false, 512, JSON_THROW_ON_ERROR);
-            
+
             $foundRevision = false;
             foreach ($index->records as $entry) {
                 if ($entry->week_start === $week) {
@@ -540,7 +540,7 @@ function run_all_checks(): array
                     break;
                 }
             }
-            
+
             if ($foundRevision && $beforeLive !== $afterLive) {
                 $check['status'] = 'PASS';
             } else {
@@ -566,7 +566,7 @@ function format_results(array $results): string
     $lines = [];
     $passCount = 0;
     $failCount = 0;
-    
+
     $lines[] = '# Slice 4D — Gate and Exhibit Checks (Issue #31)';
     $lines[] = '';
     $lines[] = 'Tool: Mistral Vibe, mistral-medium-3.5, reasoning High';
@@ -574,12 +574,12 @@ function format_results(array $results): string
     $lines[] = '';
     $lines[] = '## Check Results';
     $lines[] = '';
-    
+
     foreach ($results as $check) {
         $status = $check['status'];
         $id = $check['id'];
         $name = $check['name'];
-        
+
         if ($status === 'PASS') {
             $passCount++;
             $lines[] = "✓ Check $id: $name — **PASS**";
@@ -591,11 +591,11 @@ function format_results(array $results): string
             }
         }
     }
-    
+
     $lines[] = '';
     $lines[] = "## Summary: $passCount passed, $failCount failed";
     $lines[] = '';
-    
+
     return implode("\n", $lines);
 }
 
@@ -605,7 +605,7 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
     try {
         $results = run_all_checks();
         echo format_results($results) . "\n";
-        
+
         $failCount = count(array_filter($results, fn($r) => $r['status'] === 'FAIL'));
         exit($failCount > 0 ? 1 : 0);
     } catch (Throwable $e) {
