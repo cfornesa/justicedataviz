@@ -517,6 +517,98 @@ function jdv_police_room_list(array $entries): string
     return $html . '</ul></nav>';
 }
 
+function jdv_police_plain(array $exhibit): string
+{
+    $lib = jdv_find_lib_file('query/police-murders.php');
+    if ($lib === null) return '<p>Data file unavailable</p>';
+    require_once $lib;
+    $dir = __DIR__ . '/data';
+    $meta = jdv_police_meta($dir);
+    $rooms = jdv_police_rooms();
+    $list = jdv_police_room_list($rooms['entries']);
+    if ($rooms['selected'] === null && (array_key_exists('room', $_GET) ||
+        (!isset($_GET['from']) && !isset($_GET['to']) && !$rooms['selected']))) {
+        return $list . '<p>' . jdv_escape($rooms['message']) . '</p>';
+    }
+    $params = [];
+    foreach (['from','to','race','gender','state','age_min','age_max','batch'] as $key) {
+        if (array_key_exists($key, $_GET)) $params[$key] = $_GET[$key];
+    }
+    if (array_key_exists('room', $_GET)) {
+        $room = $_GET['room'];
+        if (!is_string($room) || !in_array($room, $meta['approved_weeks'], true)) {
+            return $list . '<p>' . ($meta['approved_weeks'] ? 'This room is not approved or does not exist' : 'No approved room yet') . '</p>';
+        }
+        if (!isset($params['from']) && !isset($params['to'])) {
+            $params['from'] = $room;
+            $params['to'] = (new DateTimeImmutable($room))->modify('+6 days')->format('Y-m-d');
+        }
+    }
+    // Empty optional form controls represent an unset filter.
+    foreach (['from','to','age_min','age_max'] as $key) {
+        if (($params[$key] ?? null) === '') unset($params[$key]);
+    }
+    $result = jdv_query_police($params, $dir);
+    $error = '';
+    if (isset($result['error'])) {
+        $error = '<p role="alert">Invalid filter values. Showing the default view.</p>';
+        $params = [];
+        $result = jdv_query_police([], $dir);
+    }
+    $q = $result['query'];
+    $form = '<form method="get"><input type="hidden" name="view" value="plain"><fieldset><legend>Period</legend>';
+    foreach (['from'=>'From','to'=>'To'] as $key=>$label) {
+        $form .= '<label>' . $label . ' <input type="date" name="' . $key . '" value="' . jdv_escape($q[$key] ?? '') . '"></label>';
+    }
+    $form .= '</fieldset><p>A record is shown only if it matches every group you fill in. Inside a group, it can match any box you tick.</p>';
+    foreach (['race'=>'Race','gender'=>'Gender','state'=>'State'] as $key=>$label) {
+        $form .= '<fieldset><legend>' . $label . '</legend>';
+        foreach ($meta['facets'][$key] as $facet) {
+            $value = $facet['value'];
+            $checked = in_array($value, $q[$key], true) ? ' checked' : '';
+            $form .= '<label><input type="checkbox" name="' . $key . '[]" value="' . jdv_escape($value) . '"' . $checked . '> ' . jdv_escape($value) . ' (' . $facet['count'] . ')</label> ';
+        }
+        $form .= '</fieldset>';
+    }
+    $form .= '<fieldset><legend>Age range</legend>';
+    foreach (['age_min'=>'Minimum age','age_max'=>'Maximum age'] as $key=>$label) {
+        $form .= '<label>' . $label . ' <input type="number" min="0" max="120" name="' . $key . '" value="' . jdv_escape((string)($q[$key] ?? '')) . '"></label>';
+    }
+    $form .= '</fieldset><button type="submit">Apply filters</button> <a href="?view=plain">Clear filters</a></form>';
+    if (isset($result['message'])) return $error . $form . $list . '<p>No approved room yet</p>';
+    $batch = $result['batch'];
+    $html = $error . $form . '<p>Showing records ' . $batch['first'] . ' to ' . $batch['last'] . ' of ' . $result['match_count'] . ' matches</p>';
+    $period = $result['period'];
+    if (!$period['complete']) {
+        $html .= '<p>Includes ' . count($period['approved_weeks']) . ' of ' . count($period['weeks_in_period']) . ' weeks in this period; weeks not yet approved are not shown.</p>';
+    }
+    foreach ($period['excluded_weeks'] as $week) {
+        $html .= '<p>Excluded week: ' . jdv_escape((string)$week['week']) . ' · ' . jdv_escape($week['reason']) . '</p>';
+    }
+    $html .= '<div tabindex="0" role="region" aria-labelledby="plain-table-caption" class="plain-table-wrap"><table class="plain-table"><caption id="plain-table-caption">' . jdv_escape((string)$exhibit['title']) . ' records</caption><thead><tr><th scope="col">Name</th><th scope="col">Date</th><th scope="col">City</th><th scope="col">State</th></tr></thead><tbody>';
+    foreach ($result['records'] as $r) {
+        $date = jdv_escape($r['date']);
+        $html .= '<tr data-ref="' . jdv_escape($r['ref']) . '"><th scope="row">' . jdv_escape($r['name'] ?: 'Name withheld') . '</th><td><time datetime="' . $date . '">' . $date . '</time></td><td>' . jdv_escape($r['city']) . '</td><td>' . jdv_escape($r['state']) . '</td></tr>';
+    }
+    $html .= '</tbody></table></div>';
+    if (!$result['match_count']) $html .= '<p>No records match these filters.</p>';
+    foreach (['Previous'=>$batch['number'] - 1, 'Next'=>$batch['number'] + 1] as $label=>$number) {
+        if ($number < 1 || $number > $batch['total']) continue;
+        $link = ['view'=>'plain'];
+        foreach (['from','to','race','gender','state','age_min','age_max'] as $key) {
+            if ($q[$key] !== null && $q[$key] !== []) $link[$key] = $q[$key];
+        }
+        $link['batch'] = $number;
+        $html .= '<a href="?' . jdv_escape(http_build_query($link, '', '&', PHP_QUERY_RFC3986)) . '">' . $label . '</a> ';
+    }
+    if ($result['stale']) {
+        $html .= '<p>Source data is stale. Last good: ' . jdv_escape((string)($result['stale']['last_good_at'] ?? 'not stated'))
+            . ' · ' . jdv_escape((string)($result['stale']['reason'] ?? '')) . '</p>';
+    }
+    $html .= '<p>Source: ' . jdv_escape((string)($result['source']->name ?? '')) . ' · ' . jdv_escape((string)$result['credit']) . '</p>';
+    return $html . $list;
+}
+
 /**
  * @param array<string, mixed> $exhibit
  * @param array<string, string> $honestyNotes
@@ -556,7 +648,9 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
         $honestyBlock = '<p class="plain-view-note"><strong>Honesty notes:</strong> ' . $honestyEsc . '</p>';
     }
 
-    if ($dataPath === '' && $slug !== 'police-murders') {
+    if ($slug === 'police-murders') {
+        $mainBody = jdv_police_plain($exhibit) . $honestyBlock;
+    } elseif ($dataPath === '' && $slug !== 'police-murders') {
         $mainBody = <<<HTML
     <div class="plain-pending-shell">
       <section class="plain-pending-card" aria-label="Data build pending">

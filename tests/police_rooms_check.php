@@ -7,6 +7,11 @@ $tmp = sys_get_temp_dir() . '/jdv-rooms-' . bin2hex(random_bytes(8));
 mkdir("$tmp/public/data", 0700, true);
 mkdir("$tmp/lib", 0700);
 copy("$root/public/index.php", "$tmp/public/index.php");
+mkdir("$tmp/lib/query", 0700);
+mkdir("$tmp/lib/shapes", 0700);
+copy("$root/lib/pipeline.php", "$tmp/lib/pipeline.php");
+foreach (glob("$root/lib/query/*.php") as $file) copy($file, "$tmp/lib/query/" . basename($file));
+foreach (glob("$root/lib/shapes/*.php") as $file) copy($file, "$tmp/lib/shapes/" . basename($file));
 file_put_contents("$tmp/lib/db.php", <<<'DB'
 <?php
 function jdv_get_pdo(): PDO {
@@ -34,8 +39,44 @@ function render(string $query, string $path = '/police-murders'): string {
     return implode("\n", $output);
 }
 function writeJson(string $path, array $data): void {
+    $now = '2026-09-20T00:00:00Z';
+    $source = ['name'=>'Mapping Police Violence','url'=>'https://mappingpoliceviolence.org/','release'=>null];
+    $base = ['schema'=>'jdv-data/1','exhibit'=>'police-murders','updated'=>'2026-09-20','updated_at'=>$now,
+        'source'=>$source,'credit'=>'Data: Mapping Police Violence'];
+    $name = basename($path);
+    if ($name === 'police-rooms.json') {
+        $entries = $data['records'];
+        foreach ($entries as &$entry) {
+            $entry += ['month'=>substr($entry['week_start'], 0, 7), 'pull_sha256'=>str_repeat('a', 64),
+                'revision'=>1,'previous_sha256'=>null,'photos_withheld'=>0];
+        }
+        unset($entry);
+        usort($entries, static fn($a,$b) => strcmp($b['week_start'], $a['week_start']));
+        $total = array_sum(array_column($entries, 'count'));
+        $data = $base + ['layer'=>'rooms_index','coverage'=>['start'=>min(array_column($entries, 'week_start')),
+            'end'=>max(array_column($entries, 'week_end'))], 'totals'=>['rooms'=>count($entries),'records'=>$total],
+            'records'=>$entries];
+    } elseif (preg_match('/^police-week-(\d{4}-\d{2}-\d{2})\.json$/D', $name, $m)) {
+        $start = $m[1];
+        $end = (new DateTimeImmutable($start))->modify('+6 days')->format('Y-m-d');
+        $records = [];
+        foreach ($data['records'] as $record) {
+            $records[] = $record + ['age'=>'Unknown','race'=>'Unknown race','gender'=>'Unknown','image_url'=>'',
+                'date'=>$start,'city'=>'Fixture city','state'=>'TX','officers'=>'','article_url'=>''];
+        }
+        usort($records, static fn($a,$b) => strcmp($b['date'],$a['date']) ?: strcmp($a['name'],$b['name']));
+        $data = $base;
+        $data['source'] += ['route'=>'xlsx','max_incident_date'=>$end];
+        $data += ['layer'=>'weekly_window','coverage'=>['start'=>$start,'end'=>$end],
+            'totals'=>['window'=>count($records),'all_time'=>count($records),'all_time_since'=>$start,
+                'all_time_through'=>$end,'all_time_basis'=>'Synthetic test fixture'], 'records'=>$records];
+    } elseif ($name === 'police-latest-week.json' && ($data['records'][0]['name'] ?? '') === 'Fixture C') {
+        copy(dirname($path) . '/police-week-2026-09-07.json', $path);
+        return;
+    }
     file_put_contents($path, json_encode($data, JSON_THROW_ON_ERROR));
 }
+
 try {
     $data = "$tmp/public/data";
     check(str_contains(render('view=plain'), 'No approved room yet'), '3 no index in Plain View');
