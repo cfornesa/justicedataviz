@@ -56,30 +56,30 @@ $foundSecrets = [];
 $scanDirs = [$repoRoot . '/lib', $repoRoot . '/public', $repoRoot . '/scripts', $repoRoot . '/config'];
 foreach ($scanDirs as $dir) {
     if (!is_dir($dir)) continue;
-    
+
     $iterator = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($dir, RecursiveDirectoryIterator::SKIP_DOTS),
         RecursiveIteratorIterator::SELF_FIRST
     );
-    
+
     foreach ($iterator as $file) {
         if (!$file->isFile()) continue;
         if ($file->getExtension() !== 'php') continue;
-        
+
         $path = $file->getPathname();
         // Skip test fixtures, examples, and templates
-        if (str_contains($path, '/tests/fixtures/') || 
+        if (str_contains($path, '/tests/fixtures/') ||
             str_contains($path, '/tests/planted/') ||
             str_contains($path, 'example') ||
             basename($path) === 'db.example.php') {
             continue;
         }
-        
+
         $content = file_get_contents($path);
         if ($content === false) continue;
-        
+
         $scannedFiles++;
-        
+
         foreach ($forbiddenPatterns as $pattern) {
             if (preg_match($pattern, $content)) {
                 $foundSecrets[] = "Hash pattern found in $path";
@@ -104,26 +104,26 @@ fwrite(STDERR, "Checking admin_hash.php...\n");
 $hashScript = $repoRoot . '/scripts/admin_hash.php';
 if (is_file($hashScript)) {
     $content = file_get_contents($hashScript);
-    
+
     // Check if it uses $argv, getopt, or $argc to read password
     $usesArgvForPassword = false;
-    
+
     // Look for $argv being used for password
     if (preg_match('/password.*\$argv/i', $content) ||
         preg_match('/getopt.*password/i', $content)) {
         $usesArgvForPassword = true;
     }
-    
+
     // Look for $password = $argv[...] or $password = getopt(...)
     if (preg_match('/\$password\s*=\s*\$argv/', $content) ||
         preg_match('/\$password\s*=\s*getopt/', $content)) {
         $usesArgvForPassword = true;
     }
-    
+
     // Check that it reads from config
     $usesConfig = str_contains($content, 'require') || str_contains($content, 'include');
     $readsPasswordHash = str_contains($content, 'password_hash');
-    
+
     if (!$usesArgvForPassword && $usesConfig && $readsPasswordHash) {
         $passed++;
         fwrite(STDERR, "  admin_hash.php: OK (reads from config, not from arguments)\n");
@@ -196,7 +196,7 @@ $configOk = true;
 foreach ($configFiles as $configFile) {
     if (is_file($configFile)) {
         $content = file_get_contents($configFile);
-        
+
         // Check for actual hash values without CHANGE_ME
         foreach ($forbiddenPatterns as $pattern) {
             if (preg_match($pattern, $content) && !str_contains($content, 'CHANGE_ME')) {
@@ -205,7 +205,7 @@ foreach ($configFiles as $configFile) {
                 $configOk = false;
             }
         }
-        
+
         if ($configOk) {
             fwrite(STDERR, "  $configFile: OK\n");
         }

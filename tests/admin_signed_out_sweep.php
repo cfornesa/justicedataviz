@@ -118,15 +118,15 @@ foreach ($allPaths as $path => $methods) {
                     $testPath = $path . $query;
                 }
             }
-            
+
             // Determine expected status
             $expected = is_login_path($path, $method, $query) ? 200 : 404;
-            
+
             // Make request
             $result = make_request($url, $testPath, $method);
             $status = $result['status'];
             $body = $result['body'];
-            
+
             if ($status === $expected) {
                 // For login path, verify it contains login form
                 if ($expected === 200 && !str_contains($body, 'type="password"')) {
@@ -182,7 +182,7 @@ function is_login_path(string $path, string $method, string $query): bool
 function make_request(string $baseUrl, string $path, string $method = 'GET'): array
 {
     $url = $baseUrl . $path;
-    
+
     $options = [
         'http' => [
             'method' => $method,
@@ -192,22 +192,22 @@ function make_request(string $baseUrl, string $path, string $method = 'GET'): ar
             'follow_location' => 0,
         ],
     ];
-    
+
     if ($method === 'POST') {
         $options['http']['header'] .= "Content-Type: application/x-www-form-urlencoded\r\n";
         $options['http']['content'] = http_build_query(['action' => 'test']);
     }
-    
+
     $context = stream_context_create($options);
     $body = @file_get_contents($url, false, $context);
-    
+
     $status = 0;
     $headers = $http_response_header ?? [];
     if (!empty($headers[0])) {
         preg_match('/\s(\d{3})\s/', $headers[0], $matches);
         $status = (int) ($matches[1] ?? 0);
     }
-    
+
     return [
         'status' => $status,
         'body' => $body === false ? '' : $body,

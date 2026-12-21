@@ -75,12 +75,12 @@ $has5xx = false;
 foreach ($routes as $route) {
     $path = $route['path'];
     $name = $route['name'];
-    
+
     $result = make_request($url, $path, 'GET');
     $status = $result['status'];
     $body = $result['body'];
     $hash = hash('sha256', $body);
-    
+
     if ($updateBaseline) {
         // Baseline creation: refuse any 5xx response
         if ($status >= 500 && $status < 600) {
@@ -151,7 +151,7 @@ exit(0);
 function make_request(string $baseUrl, string $path, string $method = 'GET'): array
 {
     $url = $baseUrl . $path;
-    
+
     $options = [
         'http' => [
             'method' => $method,
@@ -161,17 +161,17 @@ function make_request(string $baseUrl, string $path, string $method = 'GET'): ar
             'follow_location' => 0,
         ],
     ];
-    
+
     $context = stream_context_create($options);
     $body = @file_get_contents($url, false, $context);
-    
+
     $status = 0;
     $headers = $http_response_header ?? [];
     if (!empty($headers[0])) {
         preg_match('/\s(\d{3})\s/', $headers[0], $matches);
         $status = (int) ($matches[1] ?? 0);
     }
-    
+
     return [
         'status' => $status,
         'body' => $body === false ? '' : $body,

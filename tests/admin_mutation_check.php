@@ -107,10 +107,10 @@ if ($csrfToken !== null) {
         $failed++;
         $errors[] = "FAIL [M3]: POST without CSRF returned {$result['status']} (expected 404)";
     }
-    
+
     // Test 4: POST with CSRF but foreign Origin should be refused
-    $result = make_request_with_origin($url, '/owner-admin/', 'POST', 
-        ['action' => 'login', 'csrf' => $csrfToken], 
+    $result = make_request_with_origin($url, '/owner-admin/', 'POST',
+        ['action' => 'login', 'csrf' => $csrfToken],
         'http://evil.com');
     if ($result['status'] === 404) {
         $passed++;
@@ -118,9 +118,9 @@ if ($csrfToken !== null) {
         $failed++;
         $errors[] = "FAIL [M4]: POST with foreign Origin returned {$result['status']} (expected 404)";
     }
-    
+
     // Test 5: POST with CSRF and wrong password should be refused
-    $result = make_request($url, '/owner-admin/', 'POST', 
+    $result = make_request($url, '/owner-admin/', 'POST',
         ['action' => 'login', 'csrf' => $csrfToken, 'password' => 'wrong_password']);
     if ($result['status'] === 404) {
         $passed++;
@@ -163,7 +163,7 @@ exit(0);
 function make_request(string $baseUrl, string $path, string $method = 'GET', array $data = []): array
 {
     $url = $baseUrl . $path;
-    
+
     $options = [
         'http' => [
             'method' => $method,
@@ -173,22 +173,22 @@ function make_request(string $baseUrl, string $path, string $method = 'GET', arr
             'follow_location' => 0,
         ],
     ];
-    
+
     if ($method === 'POST') {
         $options['http']['header'] .= "Content-Type: application/x-www-form-urlencoded\r\n";
         $options['http']['content'] = http_build_query($data);
     }
-    
+
     $context = stream_context_create($options);
     $body = @file_get_contents($url, false, $context);
-    
+
     $status = 0;
     $headers = $http_response_header ?? [];
     if (!empty($headers[0])) {
         preg_match('/\s(\d{3})\s/', $headers[0], $matches);
         $status = (int) ($matches[1] ?? 0);
     }
-    
+
     return [
         'status' => $status,
         'body' => $body === false ? '' : $body,
@@ -202,12 +202,12 @@ function make_request(string $baseUrl, string $path, string $method = 'GET', arr
 function make_request_with_origin(string $baseUrl, string $path, string $method = 'GET', array $data = [], string $origin = ''): array
 {
     $url = $baseUrl . $path;
-    
+
     $headers = [
         "X-Forwarded-Proto: https",
         "Origin: $origin",
     ];
-    
+
     $options = [
         'http' => [
             'method' => $method,
@@ -217,22 +217,22 @@ function make_request_with_origin(string $baseUrl, string $path, string $method 
             'follow_location' => 0,
         ],
     ];
-    
+
     if ($method === 'POST') {
         $options['http']['header'] .= "Content-Type: application/x-www-form-urlencoded\r\n";
         $options['http']['content'] = http_build_query($data);
     }
-    
+
     $context = stream_context_create($options);
     $body = @file_get_contents($url, false, $context);
-    
+
     $status = 0;
     $headers = $http_response_header ?? [];
     if (!empty($headers[0])) {
         preg_match('/\s(\d{3})\s/', $headers[0], $matches);
         $status = (int) ($matches[1] ?? 0);
     }
-    
+
     return [
         'status' => $status,
         'body' => $body === false ? '' : $body,
