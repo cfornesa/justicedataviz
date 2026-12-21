@@ -143,7 +143,7 @@ function generateRecord(string $weekStart, int $index, DeterministicRandom $rng)
         'image_url' => '',
         'date' => generateDate($weekStart, $rng),
         'city' => $rng->choice(CITIES),
-        'state' => $rng->choice(STATATES),
+        'state' => $rng->choice(STATES),
         'officers' => '',
         'article_url' => generateArticleUrl($index),
     ];
@@ -160,6 +160,10 @@ function generateWeek(string $weekStart, int $weekIndex, int $recordsPerWeek, De
     for ($i = 0; $i < $recordsPerWeek; $i++) {
         $records[] = generateRecord($weekStart, $baseIndex + $i, $rng);
     }
+
+    usort($records, static function (array $a, array $b): int {
+        return strcmp($b['date'], $a['date']) ?: strcmp($a['name'], $b['name']);
+    });
 
     return $records;
 }
@@ -195,14 +199,12 @@ function isPublicDirectory(string $path): bool
  */
 function writeFitFile(string $path, string $content): void
 {
-    $fullContent = FIT_MARKER . "\n" . $content;
-
     $dir = dirname($path);
     if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
         throw new RuntimeException("Cannot create directory: $dir");
     }
 
-    if (file_put_contents($path, $fullContent) === false) {
+    if (file_put_contents($path, $content) === false) {
         throw new RuntimeException("Cannot write file: $path");
     }
 }
@@ -264,6 +266,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
     // Write each week file
     foreach ($weeks as $weekData) {
         $week = [
+            'fit_marker' => FIT_MARKER,
             'source' => (object)[
                 'name' => 'Mapping Police Violence',
                 'url' => 'https://mappingpoliceviolence.org/',
@@ -300,6 +303,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
     $indexRecords = [];
     foreach ($weeks as $weekData) {
         $json = json_encode([
+            'fit_marker' => FIT_MARKER,
             'source' => (object)[
                 'name' => 'Mapping Police Violence',
                 'url' => 'https://mappingpoliceviolence.org/',
@@ -336,7 +340,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
             'file' => 'police-week-' . $weekData['start'] . '.json',
             'count' => $weekData['record_count'],
             'sha256' => $hash,
-            'pull_sha256' => '', // Empty for synthetic data
+            'pull_sha256' => hash('sha256', FIT_MARKER),
             'approved_at' => $weekData['end'] . 'T12:00:00Z',
             'revision' => 1,
             'previous_sha256' => null,
@@ -350,6 +354,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
     });
 
     $index = [
+        'fit_marker' => FIT_MARKER,
         'source' => (object)[
             'name' => 'Mapping Police Violence',
             'url' => 'https://mappingpoliceviolence.org/',
@@ -367,7 +372,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
         'records' => $indexRecords,
         'schema' => 'jdv-data/1',
         'exhibit' => 'police-murders',
-        'layer' => 'weekly_window',
+        'layer' => 'rooms_index',
         'updated' => $weeks[0]['end'],
         'updated_at' => $weeks[0]['end'] . 'T12:00:00Z',
     ];
@@ -379,6 +384,7 @@ function build_fit_store(string $outputDir, int $targetRecords = 15550, int $see
     if (!empty($weeks)) {
         $latestWeek = end($weeks);
         $latestJson = json_encode([
+            'fit_marker' => FIT_MARKER,
             'source' => (object)[
                 'name' => 'Mapping Police Violence',
                 'url' => 'https://mappingpoliceviolence.org/',
