@@ -268,3 +268,12 @@ function jdv_admin_has_drift(PDO $db, string $slug): bool
     $row = $q->fetch(PDO::FETCH_ASSOC);
     return !$row || jdv_admin_body_sha($row) !== $rev['body_sha256'];
 }
+
+/** Clear only the draft pointer. Revisions remain immutable. */
+function jdv_admin_discard_draft(PDO $db, string $slug): bool
+{
+    $d = jdv_admin_table('admin_drafts');
+    $q = $db->prepare("UPDATE $d SET rev_id = NULL WHERE slug = ? AND rev_id IS NOT NULL");
+    $q->execute([$slug]);
+    return $q->rowCount() > 0;
+}

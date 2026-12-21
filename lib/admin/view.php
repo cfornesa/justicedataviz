@@ -49,7 +49,7 @@ function jdv_admin_shell_page(): void
 <nav aria-label="Admin"><ul>
   <li><a href="/owner-admin/?v=cards">Exhibit cards</a></li>
   <li><a href="/owner-admin/?v=pending">Pending</a></li>
-  <li>Edit — not yet available</li>
+  <li><a href="/owner-admin/?v=edit">Edit exhibits</a></li>
   <li><a href="/owner-admin/?v=log">Actions log</a></li>
 </ul></nav>
 <form method="post" action="/owner-admin/">
