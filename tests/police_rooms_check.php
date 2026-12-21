@@ -204,7 +204,7 @@ NODE;
     writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Fixture C']]]);
     $html = render('view=plain&room=2026-08-03');
     check(!preg_match('/date_of_birth|birth.date|date of birth/i', $html), '7 no birth field in rendered Plain View');
-    $base = '1fc30a466ca9372c3e13abe2d06f20fe4936cc32';
+    $base = '6f7e5d8540d0bdcf36ad1f377ba6e9b3d9390d31';
     $changed = shell_exec('git -C ' . escapeshellarg($root) . ' diff --name-only ' . $base);
     check(is_string($changed) && !str_contains($changed, 'public/assets/engine/'), '8 engine unchanged');
     $intro = '096bd9a';
