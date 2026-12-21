@@ -285,6 +285,7 @@ The following checks are reported from the #67 record with their rulings intact:
 - Branch: `slice-6/validation`
 - Base pin: `50263b38b62456f70151185c723b65c75a706034`
 - File added: `tests/slice-6-validation-record.md` (this file, sole file on branch)
-- Commit: `f6d1b9f33106448567dd3f635c1057614e29ca9a`
+- Initial commit: `f6d1b9f33106448567dd3f635c1057614e29ca9a` (Slice 6N record)
+- Final commit: `8b42c37bc7c081b996989034e834907b78ea1654` (updated with commit/push info)
 - Push: Successful to `origin/slice-6/validation`
-- Remote tip: `f6d1b9f33106448567dd3f635c1057614e29ca9a` (verified via `git ls-remote`)
+- Remote tip: `8b42c37bc7c081b996989034e834907b78ea1654` (verified via `git ls-remote`)
