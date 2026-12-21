@@ -86,10 +86,12 @@ try {
     };
     file_put_contents("$live/police-latest-week.json", 'live sentinel');
     $before = hashes($live, true);
-    $result = jdv_build_police_data("$tmp/photos.csv", "$live/police-latest-week.json", $pending, null, $cache);
-    check($result['state'] === 'new' && hashes($live, true) === $before && is_file("$pending/" . $result['pending']), 'Gate changed live or missed pending');
-    passed('gate: live SHA-256 list unchanged; pending room written');
-    $room = json_decode(file_get_contents("$pending/" . $result['pending']), true, 512, JSON_THROW_ON_ERROR);
+    $result = jdv_build_police_data("$tmp/photos.csv", "$live/police-latest-week.json", $pending, $cache);
+    check(hashes($live, true) === $before && is_file($result['pull_dir'] . '/index.json')
+        && is_file($result['pull_dir'] . '/manifest.json') && count(glob($result['pull_dir'] . '/police-week-*.json') ?: []) === $result['weeks'], 'Gate changed live or missed pull');
+    passed('gate: live SHA-256 list unchanged; candidate weeks, index and manifest written');
+    $roomFile = (glob($result['pull_dir'] . '/police-week-*.json') ?: [])[0];
+    $room = json_decode(file_get_contents($roomFile), true, 512, JSON_THROW_ON_ERROR);
     $n = 0;
     foreach ($room['records'] as $row) {
         if (!isset($row['image_cached'])) continue;
@@ -101,20 +103,11 @@ try {
     passed("photos: $n local fixture photos in pending only");
     $baseArgs = ["--source=$tmp/plain.csv", "--output=$live/police-latest-week.json", "--pending=$tmp/week-pending"];
     [$code, $out] = cli('build_police_data.php', [...$baseArgs, '--week=2026-08-03']);
-    // The committed week has no Aug 3 records; add an isolated fixture for this option.
-    check($code === 1 && str_contains($out, 'Zero records'), 'Empty week accepted');
-    $fh = fopen("$tmp/early.csv", 'w');
-    fputcsv($fh, $fields, ',', '"', '');
-    $early = $rows[0]; $early['date'] = '2026-08-03'; $early['image_url'] = '';
-    fputcsv($fh, array_map(static fn($k) => $early[$k] ?? '', $fields), ',', '"', '');
-    fclose($fh);
-    [$code, $out] = cli('build_police_data.php', ["--source=$tmp/early.csv", "--output=$live/police-latest-week.json", "--pending=$tmp/week-pending", '--week=2026-08-03']);
-    check($code === 0 && is_file("$tmp/week-pending/police-week-2026-08-03.json") && str_contains($out, 'Wrote 1 records'), 'Monday selection');
-    foreach (['2026-08-04','2026-07-27'] as $week) {
-        [$code] = cli('build_police_data.php', [...$baseArgs, "--week=$week"]);
-        check($code === 1, 'Invalid or empty week accepted');
-    }
-    passed('--week: fixture Monday count 1; non-Monday and empty week refused');
+    $pullDirs = glob("$tmp/week-pending/pulls/pull-*", GLOB_ONLYDIR) ?: [];
+    check($code === 0 && count($pullDirs) === 1 && is_file($pullDirs[0] . '/index.json')
+        && is_file($pullDirs[0] . '/manifest.json') && is_file($pullDirs[0] . '/police-week-2026-08-17.json')
+        && is_file($pullDirs[0] . '/police-week-2026-08-10.json') && hashes($live, true) === $before, 'Full-source selection');
+    passed('full source: all dated weeks, index and manifest; live unchanged');
     $pBefore = hashes($pending); $lBefore = hashes($live, true);
     [$code, $out] = cli('cron_refresh_police.php', ["--source=$tmp/missing.csv", "--output=$live/police-latest-week.json"]);
     $status = jdv_status_read($live, 'police-murders');
@@ -128,24 +121,24 @@ try {
     [$code] = cli('cron_refresh_police.php', ["--source=$recent", "--output=$live/police-latest-week.json"]);
     check($code === 0 && jdv_status_read($live, 'police-murders')->state === 'ok', 'Recovery status');
     passed('failed pull unchanged; exit 1 and stale/failed_pull; good recent pull status ok');
-    $index = ['records'=>[['week_start'=>$room['coverage']['start'], 'pull_sha256'=>$room['content_sha256']]]];
-    file_put_contents("$live/police-rooms.json", json_encode($index, JSON_THROW_ON_ERROR));
     $pBefore = hashes($pending); $lBefore = hashes($live, true);
-    $result = jdv_build_police_data("$tmp/photos.csv", "$live/police-latest-week.json", $pending, null, $cache);
-    check($result['state'] === 'unchanged' && hashes($pending) === $pBefore && hashes($live, true) === $lBefore, 'Unchanged wrote files');
-    passed('unchanged: matching pull hash, no pending or live changes');
-    $index['records'][0]['pull_sha256'] = str_repeat('0', 64);
-    file_put_contents("$live/police-rooms.json", json_encode($index, JSON_THROW_ON_ERROR));
-    $lBefore = hashes($live, true);
-    unlink("$pending/" . $result['pending']);
-    $result = jdv_build_police_data("$tmp/photos.csv", "$live/police-latest-week.json", $pending, null, $cache);
-    check($result['state'] === 'revision' && is_file("$pending/" . $result['pending'])
-        && hashes($live, true) === $lBefore, 'Revision changed live or missed pending');
-    passed('revision: pending written, approved live files unchanged');
+    $again = jdv_build_police_data("$tmp/photos.csv", "$live/police-latest-week.json", $pending, $cache);
+    check($again['pull_id'] === $result['pull_id'] && is_file($again['pull_dir'] . '/index.json')
+        && is_file($again['pull_dir'] . '/manifest.json') && hashes($live, true) === $lBefore
+        && count(glob("$pending/pulls/pull-*", GLOB_ONLYDIR) ?: []) === 1, 'Repeat pull changed live or duplicated candidate');
+    passed('repeat: same candidate, index and manifest; no live changes');
+    $oldPull = hashes($again['pull_dir']);
+    copy("$tmp/photos.csv", "$tmp/changed.csv");
+    file_put_contents("$tmp/changed.csv", "Changed fixture,,,,,2026-08-19,,, ,\n", FILE_APPEND);
+    $changed = jdv_build_police_data("$tmp/changed.csv", "$live/police-latest-week.json", $pending, $cache);
+    check($changed['pull_id'] !== $again['pull_id'] && is_file($changed['pull_dir'] . '/index.json')
+        && is_file($changed['pull_dir'] . '/manifest.json') && count(glob($changed['pull_dir'] . '/police-week-*.json') ?: []) === $changed['weeks']
+        && hashes($again['pull_dir']) === $oldPull && hashes($live, true) === $lBefore, 'Changed source replaced prior candidate or live');
+    passed('changed source: new candidate written, prior candidate and live unchanged');
     [$ok, $out] = cli('cron_refresh_police.php', ["--source=$tmp/plain.csv", "--output=$live/police-latest-week.json", '--slug=police-murders']);
     [$bad, $err] = cli('cron_refresh_police.php', ["--source=$tmp/missing.csv", "--output=$live/police-latest-week.json", '--slug=police-murders']);
     $cron = file_get_contents("$root/scripts/cron_refresh_police.php");
-    check($ok === 0 && $bad === 1 && preg_match('/\] OK refresh slug=police-murders records=20 week=2026-08-10\.\.2026-08-16 pending=\S+ state=/', $out)
+    check($ok === 0 && $bad === 1 && preg_match('/\] OK refresh slug=police-murders pull=pull-[a-f0-9]{16} records=21 weeks=2 undated=0 .* pending=pulls\/pull-[a-f0-9]{16}/', $out)
         && str_contains($err, '] FAILED refresh slug=police-murders:') && !preg_match('/lib\/db\.php|jdv_get_pdo|PDO|->(?:prepare|query|execute)\s*\(/', $cron), 'Cron contract');
     passed('cron flags, line starts, exit 0/1 and database-free code read');
     [$code] = cli('cron_refresh_police.php', ["--source=$tmp/plain.csv", "--output=$live/police-latest-week.json"]);

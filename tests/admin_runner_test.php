@@ -174,7 +174,9 @@ try {
     $run($id);
     $job = runner_result($db, $id, 'ok');
     runner_check(file_get_contents("$data/police-latest-week.json") === 'live sentinel' &&
-        count(glob("$code/var/pending/police/police-week-*.json") ?: []) === 1 &&
+        count($pulls = glob("$code/var/pending/police/pulls/pull-*", GLOB_ONLYDIR) ?: []) === 1 &&
+        is_file($pulls[0] . '/index.json') && is_file($pulls[0] . '/manifest.json') &&
+        count(glob($pulls[0] . '/police-week-*.json') ?: []) === 2 &&
         $job['summary'] === 'pending week built; approve it in Pending', 'R7 pending only');
     echo "R7 PASS\n";
 

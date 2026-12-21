@@ -202,11 +202,15 @@ try {
     ap_check($request($path, 'POST', ['action'=>'approve','week'=>$week]) === 404
         && ap_tree("$tmp/web/live") === $before, 'signed-out approve');
     echo "G9 PASS\n";
-    $cmd = ['git','-C',$root,'diff','--exit-code','main','--','scripts/approve_police_week.php',
-        'scripts/build_police_data.php','lib/pipeline.php','scripts/review_police_week.php'];
+    $cmd = ['git','-C',$root,'diff','--exit-code','4f7aedff3812e4960a710c9d434e1e2d8bc06bec','--','scripts/approve_police_week.php',
+        'lib/pipeline.php','scripts/review_police_week.php'];
     $p = proc_open($cmd, [1=>['pipe','w'],2=>['redirect',1]], $pipes);
     $diff = stream_get_contents($pipes[1]); fclose($pipes[1]);
     ap_check(proc_close($p) === 0 && $diff === '', 'gate diff');
+    $p = proc_open(['git','-C',$root,'diff','--exit-code','b38c4bd489ff0ad06a0892d2410492d46a72dc11','--','scripts/build_police_data.php'],
+        [1=>['pipe','w'],2=>['redirect',1]], $pipes);
+    $diff = stream_get_contents($pipes[1]); fclose($pipes[1]);
+    ap_check(proc_close($p) === 0 && $diff === '', 'candidate builder diff');
     echo "G8 PASS\n";
     echo 'Temp directory: web and CLI use the same PHP system temp directory in this test. CLI gate function tested with a stub database update.' . PHP_EOL;
 } finally {
