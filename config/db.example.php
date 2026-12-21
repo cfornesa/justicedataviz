@@ -13,4 +13,11 @@ return [
     'username' => 'CHANGE_ME_DB_USER',
     'password' => 'CHANGE_ME_DB_PASSWORD',
     'charset' => 'utf8mb4',
+    'admin' => [
+        'password_hash' => 'CHANGE_ME',
+        'code_root' => 'CHANGE_ME',
+        'data_dir' => 'CHANGE_ME',
+        'pending_dir' => 'CHANGE_ME',
+        'php_binary' => 'CHANGE_ME',
+    ],
 ];
