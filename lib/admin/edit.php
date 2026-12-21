@@ -188,6 +188,11 @@ function jdv_admin_edit_post(PDO $db, string $slug, string $action): void
         try {
             $result = $target ? jdv_admin_apply_published($db, $slug, (int)$target['id'],
                 $action === 'revert' ? 'revert' : 'publish') : ['changed'=>false, 'drift'=>false];
+        } catch (InvalidArgumentException $ex) {
+            jdv_admin_action($db, 'owner', $action === 'revert' ? 'revert' : 'publish',
+                'fail', $slug, null, 'Operation failed');
+            jdv_admin_edit_form($slug, $state, null, $ex->getMessage(), true);
+            return;
         } catch (Throwable) {
             jdv_admin_action($db, 'owner', $action === 'revert' ? 'revert' : 'publish',
                 'fail', $slug, null, 'Operation failed');

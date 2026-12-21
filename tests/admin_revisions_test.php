@@ -34,6 +34,19 @@ function rev_command(array $args, array $env = []): string
     return $out;
 }
 
+function rev_failure(array $args, array $env, string $reason): void
+{
+    $proc = proc_open($args, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes,
+        dirname(__DIR__), array_merge(getenv(), $env));
+    if (!is_resource($proc)) throw new RuntimeException('Cannot start PHP.');
+    fclose($pipes[0]);
+    stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    rev_check(proc_close($proc) !== 0 && str_contains($err, $reason), 'Expected failure: ' . $reason);
+}
+
 $root = dirname(__DIR__);
 $police = "$root/exhibits/police-murders";
 $body = [
@@ -121,14 +134,18 @@ try {
     $db->exec(file_get_contents("$root/sql/exhibits.sql"));
     $created = true;
     $run('seed_all_exhibits.php');
-    // V8 legacy refresh and V9 legacy seed rerun.
+    // L1: the pre-migration refresh must leave the entire row unchanged.
     $db->exec("UPDATE exhibits SET html = 'legacy test' WHERE slug = 'police-murders'");
-    $out = $run('refresh_exhibit_body.php', '--slug=police-murders');
-    rev_check(str_contains($out, "rows_affected=1"), 'V8 legacy refresh');
+    $legacy = $db->query("SELECT * FROM exhibits WHERE slug='police-murders'")->fetch(PDO::FETCH_ASSOC);
+    rev_failure([PHP_BINARY, '-d', "auto_prepend_file=$prepend", 'scripts/refresh_exhibit_body.php',
+        '--slug=police-murders'], $env, 'sql/admin.sql');
+    rev_check($db->query("SELECT * FROM exhibits WHERE slug='police-murders'")->fetch(PDO::FETCH_ASSOC) === $legacy,
+        'L1 unchanged');
+    // V9 legacy seed rerun remains unchanged.
     $db->exec("UPDATE exhibits SET title = 'legacy test' WHERE slug = 'police-murders'");
     $run('seed_all_exhibits.php');
     rev_check($db->query("SELECT title FROM exhibits WHERE slug='police-murders'")->fetchColumn() !== 'legacy test', 'V9 legacy seed');
-    echo "V8 legacy PASS\nV9 legacy seed PASS\n";
+    echo "L1 PASS\nV9 legacy seed PASS\n";
     jdv_admin_migrate($db);
     $snapshot = static fn() => $db->query("SELECT * FROM exhibits WHERE slug='police-murders'")->fetch(PDO::FETCH_ASSOC);
     $count = static fn($name) => (int) $db->query('SELECT COUNT(*) FROM ' . jdv_admin_table($name))->fetchColumn();
@@ -188,12 +205,59 @@ try {
     rev_check($count('admin_revisions') === $n + 1 && $rev['origin'] === 'repo'
         && jdv_admin_body_sha($snapshot()) === $rev['body_sha256'], 'V8 repo revision');
     echo "V8 admin PASS\n";
+    echo "L2 PASS\n";
     jdv_admin_save_draft($db, $slug, $edit);
     jdv_admin_apply_published($db, $slug);
     $before = $snapshot();
     $run('seed_all_exhibits.php');
     rev_check(jdv_admin_body_sha($snapshot()) === jdv_admin_body_sha($before), 'V9 admin seed');
     echo "V9 admin seed PASS\n";
+
+    // Simulate historical revisions that predate marker enforcement.
+    $current = jdv_admin_published($db, $slug);
+    $good = jdv_admin_revision($db, $slug, (int)$current['rev_id']);
+    $bad = array_replace($good, ['html' => str_replace('data-jdv-plain-link', '', $good['html'])]);
+    $db->beginTransaction();
+    try {
+        jdv_admin_lock_exhibit($db, $slug);
+        $badId = jdv_admin_append_revision($db, $slug, $bad, 'admin', (int)$current['rev_id']);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+    $draftTable = jdv_admin_table('admin_drafts');
+    $q = $db->prepare("UPDATE $draftTable SET rev_id = ? WHERE slug = ?");
+    $q->execute([$badId, $slug]);
+    $refuse = static function (callable $transition, string $label) use ($snapshot, $count, $db, $draftTable, $slug) {
+        $before = $snapshot();
+        $pubs = $count('admin_publishes');
+        $draft = $db->query("SELECT rev_id FROM $draftTable WHERE slug='$slug'")->fetchColumn();
+        try {
+            $transition();
+        } catch (InvalidArgumentException $e) {
+            rev_check(str_contains($e->getMessage(), 'data-jdv-plain-link'), "$label marker");
+            rev_check($snapshot() === $before && $count('admin_publishes') === $pubs
+                && $db->query("SELECT rev_id FROM $draftTable WHERE slug='$slug'")->fetchColumn() === $draft,
+                "$label unchanged");
+            echo "$label PASS\n";
+            return;
+        }
+        throw new RuntimeException("$label accepted missing marker");
+    };
+    $refuse(static fn() => jdv_admin_apply_published($db, $slug), 'L3');
+    $refuse(static fn() => jdv_admin_apply_published($db, $slug, $badId), 'L4');
+    // Model a prior bad publication followed by the current good publication.
+    jdv_admin_publish_record($db, $slug, $badId, 'publish');
+    jdv_admin_publish_record($db, $slug, (int)$current['rev_id'], 'publish');
+    $refuse(static fn() => jdv_admin_apply_published($db, $slug, null, 'revert'), 'L5');
+    $goodBody = array_replace($good, ['title' => 'Marker-preserving revision']);
+    $goodId = jdv_admin_save_draft($db, $slug, $goodBody);
+    rev_check(jdv_admin_apply_published($db, $slug)['changed'], 'L6 draft publish');
+    rev_check(jdv_admin_apply_published($db, $slug, null, 'revert')['changed'], 'L6 revert');
+    rev_check(jdv_admin_apply_published($db, $slug, $goodId)['changed'], 'L6 named publish');
+    echo "L6 PASS\n";
+
 } finally {
     if ($created) {
         foreach ($tables as $name) $db->exec('DROP TABLE IF EXISTS ' . jdv_admin_table($name));

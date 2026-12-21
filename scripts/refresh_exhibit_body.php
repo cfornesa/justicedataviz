@@ -100,11 +100,14 @@ if (!$dryRun) {
         }
 
         require_once $repoRoot . '/lib/admin/revisions.php';
+        if (!jdv_admin_tables_exist($pdo)) {
+            refresh_fail('Missing admin migration: sql/admin.sql.');
+        }
         $result = jdv_admin_apply_published($pdo, $slug, null, 'repo', [
             'html' => $contents['exhibit.html'],
             'css' => $contents['exhibit.css'],
             'js' => $contents['exhibit.js'],
-        ], null, !jdv_admin_tables_exist($pdo));
+        ]);
         if ($result['drift']) throw new RuntimeException('Publish verification failed.');
         $rowsAffected = $result['rows_affected'];
     } catch (Throwable $e) {

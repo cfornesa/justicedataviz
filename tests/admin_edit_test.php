@@ -243,6 +243,32 @@ try {
             . '/' . strlen($after) . ' result ' . (str_contains($response, 'Publication updated.') ? 'updated' : 'other'));
     }
     echo "Discard and history PASS\n";
+    // Simulate a historical draft made before marker enforcement.
+    $published = jdv_admin_published($db, $slug);
+    $good = jdv_admin_revision($db, $slug, (int)$published['rev_id']);
+    $bad = array_replace($good, ['html'=>str_replace('data-jdv-plain-link', '', $good['html'])]);
+    $db->beginTransaction();
+    try {
+        jdv_admin_lock_exhibit($db, $slug);
+        $badId = jdv_admin_append_revision($db, $slug, $bad, 'admin', (int)$published['rev_id']);
+        $draftTable = jdv_admin_table('admin_drafts');
+        $q = $db->prepare("INSERT INTO $draftTable (slug, rev_id, updated_at) VALUES (?, ?, UTC_TIMESTAMP())
+            ON DUPLICATE KEY UPDATE rev_id = VALUES(rev_id), updated_at = UTC_TIMESTAMP()");
+        $q->execute([$slug, $badId]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+    $liveBefore = $db->query("SELECT * FROM exhibits WHERE slug = 'police-murders'")->fetch();
+    [$status, $confirm] = $post(['action'=>'publish']);
+    edit_check($status === 200, 'L3 screen confirmation');
+    [$status, $response] = $post(['action'=>'publish', 'confirm_csrf'=>$token($confirm, 'confirm_csrf')]);
+    edit_check($status === 200 && str_contains($response, '<p role="alert">Missing marker: data-jdv-plain-link</p>')
+        && !str_contains($response, 'Publication could not be updated.'), 'L3 screen named refusal');
+    edit_check($db->query("SELECT * FROM exhibits WHERE slug = 'police-murders'")->fetch() === $liveBefore
+        && jdv_admin_published($db, $slug) === $published, 'L3 screen unchanged');
+    echo "L3 screen PASS\n";
     foreach (['/government-killings','/gaza','/media-mentions','/ice','/incarceration',
               '/police-murders?view=plain','/police-murders/embed'] as $path) {
         edit_check($request($path)[0] === 200, 'Public route ' . $path);

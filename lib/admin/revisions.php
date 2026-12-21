@@ -32,6 +32,14 @@ function jdv_admin_markers(string $html): array
     return $markers;
 }
 
+function jdv_admin_validate_markers(string $html, string $publishedHtml): void
+{
+    $present = jdv_admin_markers($html);
+    foreach (jdv_admin_markers($publishedHtml) as $marker) {
+        if (!in_array($marker, $present, true)) throw new InvalidArgumentException('Missing marker: ' . $marker);
+    }
+}
+
 function jdv_admin_validate_body(array $body, string $publishedHtml): void
 {
     foreach (jdv_admin_body_fields() as $field) {
@@ -57,10 +65,7 @@ function jdv_admin_validate_body(array $body, string $publishedHtml): void
     foreach (['html', 'css', 'js'] as $field) {
         if (strlen($body[$field]) > 512 * 1024) throw new InvalidArgumentException($field . ': exceeds 512 KB');
     }
-    $present = jdv_admin_markers($body['html']);
-    foreach (jdv_admin_markers($publishedHtml) as $marker) {
-        if (!in_array($marker, $present, true)) throw new InvalidArgumentException('Missing marker: ' . $marker);
-    }
+    jdv_admin_validate_markers($body['html'], $publishedHtml);
 }
 
 function jdv_admin_lock_exhibit(PDO $db, string $slug): array
@@ -183,10 +188,7 @@ function jdv_admin_apply_published(PDO $db, string $slug, ?int $revisionId = nul
 {
     if (!in_array($action, ['publish', 'revert', 'repo'], true)) throw new InvalidArgumentException('Invalid action.');
     if ($legacy) {
-        if ($action !== 'repo' || $repoFiles === null) throw new InvalidArgumentException('Invalid legacy publish.');
-        $q = $db->prepare('UPDATE exhibits SET html = ?, css = ?, js = ? WHERE slug = ?');
-        $q->execute([$repoFiles['html'], $repoFiles['css'], $repoFiles['js'], $slug]);
-        return ['changed' => $q->rowCount() > 0, 'drift' => false, 'rows_affected' => $q->rowCount()];
+        throw new RuntimeException('Missing admin migration: sql/admin.sql.');
     }
     $noop = ['changed' => false, 'drift' => false, 'rows_affected' => 0];
     $db->beginTransaction();
@@ -221,6 +223,10 @@ function jdv_admin_apply_published(PDO $db, string $slug, ?int $revisionId = nul
         }
         $rev = jdv_admin_revision($db, $slug, $revisionId);
         if (jdv_admin_body_sha($rev) !== $rev['body_sha256']) throw new RuntimeException('Revision hash mismatch.');
+        if ($action !== 'repo') {
+            $published = jdv_admin_revision($db, $slug, (int) $current['rev_id']);
+            jdv_admin_validate_markers($rev['html'], $published['html']);
+        }
         jdv_admin_publish_record($db, $slug, $revisionId, $action === 'revert' ? 'revert' : 'publish');
         if ($beforeWrite !== null) $beforeWrite();
         $fields = jdv_admin_body_fields();
