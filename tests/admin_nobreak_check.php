@@ -19,7 +19,7 @@
  *
  * Exit codes:
  * - 0: All checks passed
- * - 1: At least one check failed
+ * - 1: At least one check failed, or baseline creation failed on 5xx response
  */
 declare(strict_types=1);
 
@@ -70,6 +70,7 @@ $passed = 0;
 $failed = 0;
 $errors = [];
 $newBaseline = [];
+$has5xx = false;
 
 foreach ($routes as $route) {
     $path = $route['path'];
@@ -81,6 +82,11 @@ foreach ($routes as $route) {
     $hash = hash('sha256', $body);
     
     if ($updateBaseline) {
+        // Baseline creation: refuse any 5xx response
+        if ($status >= 500 && $status < 600) {
+            $has5xx = true;
+            fwrite(STDERR, "FAIL [N0]: 5xx response for {$name} ($path): status=$status\n");
+        }
         $newBaseline[$name] = [
             'path' => $path,
             'status' => $status,
@@ -103,7 +109,14 @@ foreach ($routes as $route) {
     }
 }
 
-// Save new baseline if requested
+// If baseline creation encountered any 5xx, refuse to write and exit 1
+if ($updateBaseline && $has5xx) {
+    // Don't write baseline file
+    fwrite(STDERR, "\nadmin_nobreak_check FAILED: baseline creation refused due to 5xx response(s)\n");
+    exit(1);
+}
+
+// Save new baseline if requested and no 5xx
 if ($updateBaseline) {
     file_put_contents($baselineFile, json_encode($newBaseline, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
     fwrite(STDERR, "Updated baseline with " . count($newBaseline) . " entries\n");

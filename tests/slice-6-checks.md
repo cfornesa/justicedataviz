@@ -56,7 +56,7 @@ The checks must be run in this order to ensure proper setup and baseline establi
 
 **Usage:**
 ```bash
-# First run: establish baseline
+# First run: establish baseline (requires database-configured server)
 php admin_nobreak_check.php --url=http://localhost:8000 --update-baseline
 
 # Subsequent runs: compare against baseline
@@ -65,9 +65,9 @@ php admin_nobreak_check.php --url=http://localhost:8000
 
 **Exit codes:**
 - 0: All routes match baseline
-- 1: At least one route differs from baseline
+- 1: At least one route differs from baseline, or baseline creation failed on 5xx response
 
-**Dependencies:** Running PHP server at the specified URL
+**Dependencies:** Running PHP server at the specified URL. Baseline creation (`--update-baseline`) requires a database-configured server; it refuses to write a baseline if any response has a 5xx status.
 
 ---
 
@@ -131,11 +131,11 @@ php admin_nobreak_check.php --url=http://localhost:8000
 
 ### K1: Each script passes on the merged tip locally
 
-Run all four scripts against a local `php -S` server started from the repository root:
+Run all four scripts against a local `php -S` server started with direct serving (no router script argument):
 
 ```bash
-# Start server in background
-php -S localhost:8000 -t public public/index.php &
+# Start server in background using direct serving
+php -S localhost:8000 -t public &
 SERVER_PID=$!
 sleep 2
 
@@ -228,7 +228,7 @@ Note: Database-backed suites report checks as "not run" and exit 0 when `JDV_TES
 
 ## Notes
 
-- The `admin_nobreak_check.php` baseline must be created from `main` at pin `412856299882dd728003b89f9428d0eb727433bd` with the same fixtures.
+- The `admin_nobreak_check.php` baseline must be created from `main` at pin `412856299882dd728003b89f9428d0eb727433bd` with the same fixtures, on a database-configured server.
 - The `#64` history-byte comparison flag (comments 7906731947 and 7908412330) remains open and is not addressed by these checks.
 - No production code changes are made by these checks; defects found are reported as comments on the owning issue.
-- The scripts are designed to run on both local `php -S` servers and the test host in #67 and #68.
+- The scripts are designed to run on both local `php -S` servers with direct serving (`-t public`, no router script) and the test host in #67 and #68.
