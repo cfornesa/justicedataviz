@@ -2,6 +2,25 @@
 
 This document describes the five cross-cutting check scripts for Slice 6 (Admin core), their run order, and what each check proves.
 
+## Prerequisites
+
+Every server-dependent check in this file — the signed-out sweep, the mutation check, and the no-break check (both its baseline creation and its comparison) — requires a server backed by a configured test database. Against an unconfigured server the admin entry returns 500 and the checks fail for that reason alone; that failure is a setup failure, not a check result.
+
+The exact setup steps the scripts assume, verified against the code as it stands on this branch:
+
+1. **Disposable configuration:** Create a config file in the shape that `jdv_find_config_path()` (in `lib/db.php`) reads. This function searches for a file by:
+   - The `JDV_DB_CONFIG` environment variable path first, if set and readable
+   - Otherwise, candidate paths: `~/jdv-test-config.php`, then parent directories of `__DIR__` (lib) and `DOCUMENT_ROOT` up to 5 levels, looking for `jdv-test-config.php`
+   - The config file must return an array with a `database` section (host, database, username, password, charset) and an `admin` section (password_hash, code_root, data_dir, pending_dir, php_binary)
+
+2. **Admin migration:** Run `php scripts/admin_migrate.php` (CLI only) to create the admin tables (`jdvtest_admin_revisions`, `jdvtest_admin_publishes`, `jdvtest_admin_drafts`, `jdvtest_admin_actions`, `jdvtest_admin_jobs`). This script uses `jdv_get_pdo()` from `lib/db.php` which reads the config via `jdv_find_config_path()`.
+
+3. **Exhibit seed:** Run `php scripts/seed_all_exhibits.php` (CLI only) to populate the `exhibits` table. This script also uses `jdv_get_pdo()` for the database connection. Safe to re-run; uses upsert keyed on slug.
+
+4. **Throwaway database:** The run may create and drop tables; use a dedicated test database that can be reset between runs.
+
+5. **Direct serving:** Start the PHP development server with `php -S localhost:8000 -t public` — no router script argument. This ensures admin requests go through `public/owner-admin/index.php` which loads the admin bootstrap.
+
 ## Run Order
 
 The checks must be run in this order to ensure proper setup and baseline establishment:
@@ -56,7 +75,7 @@ The checks must be run in this order to ensure proper setup and baseline establi
 
 **Usage:**
 ```bash
-# First run: establish baseline (requires database-configured server)
+# First run: establish baseline (requires configured test database server)
 php admin_nobreak_check.php --url=http://localhost:8000 --update-baseline
 
 # Subsequent runs: compare against baseline
@@ -67,7 +86,7 @@ php admin_nobreak_check.php --url=http://localhost:8000
 - 0: All routes match baseline
 - 1: At least one route differs from baseline, or baseline creation failed on 5xx response
 
-**Dependencies:** Running PHP server at the specified URL. Baseline creation (`--update-baseline`) requires a database-configured server; it refuses to write a baseline if any response has a 5xx status.
+**Dependencies:** Running PHP server at the specified URL with configured test database. Baseline creation (`--update-baseline`) refuses to write a baseline if any response has a 5xx status.
 
 ---
 
@@ -99,7 +118,7 @@ php admin_nobreak_check.php --url=http://localhost:8000
 - 0: All signed-out requests behave correctly
 - 1: At least one request returned unexpected status
 
-**Dependencies:** Running PHP server at the specified URL
+**Dependencies:** Running PHP server at the specified URL with configured test database.
 
 ---
 
@@ -123,7 +142,7 @@ php admin_nobreak_check.php --url=http://localhost:8000
 - 0: All mutation protections are in place
 - 1: At least one mutation was not properly protected
 
-**Dependencies:** Running PHP server at the specified URL
+**Dependencies:** Running PHP server at the specified URL with configured test database.
 
 ---
 
