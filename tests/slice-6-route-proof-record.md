@@ -209,4 +209,68 @@ Endpoint: `https://test.justicedataviz.com/_probe/refresh-route.php`
   - Extraction/cleanup ran as short sequential temporary cron jobs because Hostinger's Cron Jobs API enforces a 255-character command limit (HTTP `422`). One early browser subagent turn hit a false-positive content safety filter on the combined extraction command; splitting Step 2 into upload + short jobs resolved it cleanly.
   - The final screenshot captured on the Step 6 browser reload (`final_step_85.png`) shows the top of the `test.justicedataviz.com` Cron Jobs page (`Create a New Cron Job`); the verbatim 3-entry AFTER list was read from the reloaded DOM by the browser operator and matches `cron_before.txt` identically.
 
+---
+
+## Independent repeat proof — Codex
+
+Issue #56, milestone 14. Tool Codex, model not exposed by runtime, interactive agent mode. The requested Antigravity lane was unavailable in this runtime. Origin was https://github.com/cfornesa/justicedataviz.git and origin/main matched da81409846f4f0d873dce0ae33800648c2b1da73.
+
+| Step | Time (UTC, Dec 21 2026) | Output | Result |
+| --- | --- | --- | --- |
+| 1 | 06:20–06:26 | hPanel list captured before changes, below | Three standing entries |
+| 2 | 06:26–06:29 | Uploaded the two scripts, web probe and hash only. Unauthenticated request returned 404. | Pass |
+| 3 | 06:29–06:30 | Full JSON responses below, 13 seconds apart | Child survived on second call |
+| 4 | 06:30 | Process functions allowed, PHP executable, return 2 ms (<2000), child survived, data/pending/admin writable | R1 passes |
+| 5 | 06:30 | R3 skipped because R1 passes | No temporary cron |
+| 6 | 06:31–06:32 | Removed four files and empty probe folder. URL returned 404. Read cron list again. | Pass |
+
+Times are approximate except the final cleanup check at 06:32 UTC.
+
+## Probe responses
+
+First
+
+```json
+{"sapi":"litespeed","php_version":"8.3.38","max_execution_time":300,"memory_limit":"512M","sys_get_temp_dir":"/tmp","disabled":"","open_basedir":false,"cli_binary":{"exists":true,"executable":true,"version":"PHP 8.5.14 (cli) (built: Dec 15 2026 00:00:00) (NTS)"},"returned_ms":2,"child_survived":false,"writable":{"data":true,"pending":true,"admin":true},"same_user":true}
+```
+
+Second
+
+```json
+{"sapi":"litespeed","php_version":"8.3.38","max_execution_time":300,"memory_limit":"512M","sys_get_temp_dir":"/tmp","disabled":"","open_basedir":false,"cli_binary":{"exists":true,"executable":true,"version":"PHP 8.5.14 (cli) (built: Dec 15 2026 00:00:00) (NTS)"},"returned_ms":2,"child_survived":true,"writable":{"data":true,"pending":true,"admin":true},"same_user":true}
+```
+
+Web sys_get_temp_dir() was /tmp. The probe reports CLI binary version and executability, but does not report CLI sys_get_temp_dir(). This repeat did not measure the host CLI temp directory. The earlier Job 2E evidence above reported /tmp, matching this run’s web value.
+
+## Cron list before
+
+```text
+0 8 * * 1 | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'
+0 12 * * * | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'
+30 14 * * 1 | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'
+```
+
+## Cron list after
+
+```text
+0 8 * * 1 | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'
+0 12 * * * | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'
+30 14 * * 1 | /bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'
+```
+
+The schedule and command text match character for character. The hPanel status lines also matched. No standing entries were edited.
+
+## Gates and ruling
+
+- P1 PASS, before and after schedule and command text match.
+- P2 PASS, unauthenticated and post-removal requests both returned 404.
+- P3 PASS, full JSON above. R1 required a permitted process function, executable /usr/bin/php, return under 2000 ms, a surviving child and three writable directories. All passed. R3 was not tested because its trigger did not occur.
+- P4 PASS, token retained in process memory, only its hash uploaded and then removed. No credential or config contents were recorded. Cron commands include the config path as displayed by hPanel.
+
+Only the test host was checked. No live host, config file contents, .htaccess or standing cron entries were changed. The host CLI temp directory was not measured in this repeat. The earlier Job 2E evidence reported /tmp.
+
+## Ramifications
+
+#62 can use R1 without a standing runner cron. The owner-approved R3 fallback was not needed.
+
 ROUTE: R1
