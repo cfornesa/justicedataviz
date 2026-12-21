@@ -99,14 +99,14 @@ if (!$dryRun) {
             refresh_fail('No exhibit row matches slug: ' . $slug);
         }
 
-        $stmt = $pdo->prepare('UPDATE exhibits SET html = :html, css = :css, js = :js WHERE slug = :slug');
-        $stmt->execute([
-            ':html' => $contents['exhibit.html'],
-            ':css' => $contents['exhibit.css'],
-            ':js' => $contents['exhibit.js'],
-            ':slug' => $slug,
-        ]);
-        $rowsAffected = $stmt->rowCount();
+        require_once $repoRoot . '/lib/admin/revisions.php';
+        $result = jdv_admin_apply_published($pdo, $slug, null, 'repo', [
+            'html' => $contents['exhibit.html'],
+            'css' => $contents['exhibit.css'],
+            'js' => $contents['exhibit.js'],
+        ], null, !jdv_admin_tables_exist($pdo));
+        if ($result['drift']) throw new RuntimeException('Publish verification failed.');
+        $rowsAffected = $result['rows_affected'];
     } catch (Throwable $e) {
         fwrite(STDERR, "ERROR: database operation failed.\n");
         exit(1);

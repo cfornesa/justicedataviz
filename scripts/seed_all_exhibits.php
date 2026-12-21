@@ -21,6 +21,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/lib/db.php';
+require_once dirname(__DIR__) . '/lib/admin/revisions.php';
 
 /**
  * Data-pending page body for an exhibit whose data build lands in a later
@@ -216,9 +217,11 @@ try {
 
     $countBefore = (int) $pdo->query('SELECT COUNT(*) FROM exhibits')->fetchColumn();
 
+    $adminTables = jdv_admin_tables_exist($pdo);
     foreach ($exhibits as $row) {
         $updateClause = [];
         foreach ($row['refresh_on_duplicate'] as $field) {
+            if ($adminTables && in_array($field, jdv_admin_body_fields(), true)) continue;
             $updateClause[] = $field . ' = VALUES(' . $field . ')';
         }
 
