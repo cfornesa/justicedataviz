@@ -28,6 +28,22 @@ Why: Gaza holds 72,835 name records. ICE source files hold millions of rows befo
 
 A failed pull keeps the last good file and flags the exhibit as stale on the Data and Sources page. A pipeline never publishes an empty exhibit.
 
+## Query layer
+
+Added Dec 20, 2026 (Slice 5, rulings R1 to R10 on issue #41). Police is the first exhibit on it.
+
+- Store: the approved week files and the room index in `public/data/`. This is the query store. The one-table rule stands: no new table, no copy, no second write in the approval path.
+- Pending: the pending store (`var/pending/police`) is never opened by any query code. An unapproved week is invisible to every query.
+- Integrity: each week file is checked against its index SHA-256 on read. A week that fails is excluded and listed in `period.excluded_weeks`, never silently dropped or counted.
+- Endpoint: `GET /api/query.php?exhibit=police-murders`, schema `jdv-query/1`, read-only. Fields: `from`, `to` (YYYY-MM-DD, incident date, inclusive, both or neither), `race[]`, `gender[]`, `state[]`, `age_min`, `age_max`, `batch`, `v`, or `meta=1`. Any other field: HTTP 400 `unknown_field`. A badly formed value: 400 `bad_value`.
+- Batches: fixed at 20. Sort is date descending, then name ascending by byte order, then file position ascending.
+- Rules: AND across fields, OR inside one field. Age is one inclusive range; a missing or non-numeric age never matches an age bound. No `from` or `to` means the latest approved week.
+- Counts: counted from the approved store, never estimated. The source all-time figure stays labelled as a source figure.
+- Cache: `Cache-Control: no-cache`. The client reads `meta` first and adds the store version `v` to every query.
+- Later exhibits: the shape is exhibit-neutral. `lib/query/_registry.php` maps an exhibit slug to its adapter. Only `police-murders` is registered. Gaza (Slice 8) and ICE (Slice 10) may register later, each by its own issue.
+- Fit check line: F1 median 400 ms or less; F2 worst 1,000 ms or less; F3 peak memory 64 MB or less and under half the host memory limit; F4 batch 25 KB or less raw, meta 100 KB or less raw; F5 first rendered batch 2.0 s desktop, 3.0 s phone. Proven on a synthetic store of about 15,550 records, never served.
+- Recorded fallback, only on a fit fail: first a MySQL projection rebuilt from the approved files behind the same `jdv_query_police` (a store swap, owner ruling). Only if that also fails, browser filtering for Police and Gaza only (owner ruling). Neither switch is silent.
+
 ## Embeds
 
 The exhibit route with an embed flag strips the site chrome and adds the fixed credit footer: exhibit name, source credit, update date, link back to the full exhibit. A separate exhibits subdomain is optional, not required. All embeds load from the one host, so one data update reaches every embedded copy.
