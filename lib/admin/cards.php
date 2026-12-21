@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/view.php';
 require_once __DIR__ . '/exhibits.php';
+require_once __DIR__ . '/runner.php';
 require_once __DIR__ . '/cron_next.php';
 require_once __DIR__ . '/../../scripts/approve_police_week.php';
 
@@ -85,6 +86,10 @@ function jdv_admin_cards_page(array $config, PDO $db, int $now): void
     $police = jdv_admin_police_counts($config['data_dir'], $config['pending_dir']);
     $body = '<h1>Exhibit cards</h1><p><a href="/owner-admin/">Admin home</a></p>';
     $escape = static fn($v): string => jdv_admin_escape($v === null ? '—' : (string)$v);
+    $notice = $_SESSION['refresh_notice'] ?? null;
+    unset($_SESSION['refresh_notice']);
+    if ($notice === 'noop') $body .= '<p role="status">a run is already in progress</p>';
+    if ($notice === 'refused') $body .= '<p role="alert">Refresh refused</p>';
     foreach (jdv_admin_exhibits() as $slug => $spec) {
         $row = $rows[$slug]['row'] ?? null;
         $rev = $rows[$slug]['revision'] ?? null;
@@ -131,7 +136,29 @@ function jdv_admin_cards_page(array $config, PDO $db, int $now): void
             $field('Live revision', $rev['rev_no']);
             $field('Drift', jdv_admin_body_sha($row) !== $rev['body_sha256'] ? 'yes' : 'no');
         }
-        $body .= '</dl></section>';
+        $body .= '</dl>';
+        if ($spec['place'] === 'host') {
+            try {
+                $job = jdv_admin_latest_job($db, $slug);
+            } catch (PDOException $e) {
+                if (!in_array($e->getCode(), ['42S02','HY000'], true) ||
+                    !preg_match('/no such table|doesn.t exist|does not exist/i', $e->getMessage())) throw $e;
+                $job = null;
+            }
+            if ($job !== null) {
+                $text = in_array($job['state'], ['queued','running'], true)
+                    ? $job['state'] : ($job['summary'] ?? 'Refresh failed');
+                $body .= '<p role="status">' . $escape($text) . ' · <a href="?v=job&amp;id='
+                    . (int)$job['id'] . '">Job</a></p>';
+            }
+            $body .= '<form method="post" action="/owner-admin/"><input type="hidden" name="action" value="refresh">'
+                . '<input type="hidden" name="csrf" value="' . $escape(jdv_admin_csrf()) . '">'
+                . '<input type="hidden" name="slug" value="' . $escape($slug) . '">'
+                . '<button type="submit">Refresh now</button></form>';
+        } else {
+            $body .= '<p>Refresh runs off-host, manual upload</p>';
+        }
+        $body .= '</section>';
     }
     jdv_admin_layout('Exhibit cards', $body);
 }
