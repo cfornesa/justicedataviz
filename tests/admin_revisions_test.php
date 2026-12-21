@@ -206,6 +206,7 @@ try {
         && jdv_admin_body_sha($snapshot()) === $rev['body_sha256'], 'V8 repo revision');
     echo "V8 admin PASS\n";
     echo "L2 PASS\n";
+    $edit['html'] = $snapshot()['html'];
     jdv_admin_save_draft($db, $slug, $edit);
     jdv_admin_apply_published($db, $slug);
     $before = $snapshot();
