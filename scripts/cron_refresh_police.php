@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Refresh the pending Police room. The live target names the index and status folder. */
+/** Refresh the Police candidate pull. The live target names the index and status folder. */
 define('JDV_POLICE_RUN_PLACE', 'host');
 require_once dirname(__DIR__) . '/scripts/build_police_data.php';
 
@@ -27,9 +27,10 @@ if (isset($opts['output']) && is_string($opts['output']) && $opts['output'] !== 
 try {
     $result = jdv_build_police_data($source, $output);
     fwrite(STDOUT, sprintf(
-        "[%s] OK refresh slug=%s records=%d week=%s..%s pending=%s state=%s\n",
-        gmdate('Y-m-d H:i:s \U\T\C'), $slug, $result['count'],
-        $result['week_start'], $result['week_end'], $result['pending'], $result['state']
+        "[%s] OK refresh slug=%s pull=%s records=%d weeks=%d undated=%d photos=%d fetched=%d failed=%d diff=+%d/-%d/~%d approved=%d pending=%s\n",
+        gmdate('Y-m-d H:i:s \U\T\C'), $slug, $result['pull_id'], $result['records'], $result['weeks'],
+        $result['undated'], $result['photos'], $result['photos_fetched'], $result['photos_failed'],
+        $result['added'], $result['removed'], $result['changed'], $result['approved_records'], $result['pending']
     ));
     exit(0);
 } catch (Throwable $e) {

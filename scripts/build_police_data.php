@@ -2,16 +2,26 @@
 declare(strict_types=1);
 
 /**
- * Build a pending weekly room from the Mapping Police Violence download (XLSX or CSV).
+ * Build a candidate pull of every dated row in the Mapping Police Violence
+ * download (XLSX or CSV). The single-week path is replaced: no week is
+ * selected, every dated row of the source file is placed.
  *
- * Output shape: JSON array of records with exactly these 10 fields:
- *   name, age, race, gender, image_url, date, city, state, officers, article_url
+ * Output: one directory per pull, outside the web root, under the pending
+ * store: pulls/<pull-id>/ with week files (same shape as today's pending
+ * week files, including content_sha256), index.json (one entry per week
+ * file, rooms-entry fields minus the approval fields), and manifest.json
+ * (pull facts, diff against the approved store, per-file SHA-256).
  *
- * Week selection: most recent complete Monday-to-Sunday week present in the source file.
+ * Photos: cached as files under <pending>/img/, named by SHA-1 of the
+ * source URL, under the existing rules (HTTPS-only, address-pinned, 2 MB
+ * cap). A file already cached is never fetched again, so a stopped photo
+ * step resumes on a later run without refetching.
  *
- * Failure rule: if the source cannot be downloaded/read, is corrupt, or produces 0 records
- * for the selected week, throws RuntimeException (CLI exits 1) and never modifies the
- * existing output file.
+ * Failure rule: if the source cannot be downloaded/read, is corrupt, or
+ * produces no dated records, throws (CLI exits 1), writes a stale status,
+ * and never modifies the live store, an existing pull, or the photo cache
+ * entries already fetched. A short pull is written as a candidate and
+ * flagged in the manifest; it replaces nothing.
  */
 
 const JDV_DEFAULT_MPV_SOURCE = 'https://mappingpoliceviolence.us/s/MPVDatasetDownload.xlsx';
@@ -238,6 +248,7 @@ function jdv_read_xlsx_records(string $filePath): array
     $headers = null;
     $colMap = null;
     $records = [];
+    $undated = 0;
 
     $wantedCols = null;
 
@@ -307,11 +318,20 @@ function jdv_read_xlsx_records(string $filePath): array
         $dateCol = $colMap['date'];
         $name = $nameCol !== null ? ($rowValues[$nameCol] ?? '') : '';
         $rawDate = $dateCol !== null ? ($rowValues[$dateCol] ?? '') : '';
-        if ($rawDate === '') {
+        $blank = true;
+        foreach ($rowValues as $value) {
+            if ($value !== '') {
+                $blank = false;
+                break;
+            }
+        }
+        if ($blank) {
             continue;
         }
         $dt = jdv_parse_mpv_date($rawDate);
         if ($dt === null) {
+            // A row with content but no parseable date cannot be placed.
+            $undated++;
             continue;
         }
 
@@ -333,7 +353,7 @@ function jdv_read_xlsx_records(string $filePath): array
     @unlink($tmpSheet);
     unset($sharedStrings);
 
-    return $records;
+    return ['records' => $records, 'undated' => $undated];
 }
 
 function jdv_read_csv_records(string $filePath): array
@@ -354,14 +374,24 @@ function jdv_read_csv_records(string $filePath): array
     $colMap = jdv_match_column_map($headers);
 
     $records = [];
+    $undated = 0;
     while (($row = fgetcsv($fh, 0, ',', '"', '\\')) !== false) {
         $name = $colMap['name'] !== null ? trim((string) ($row[$colMap['name']] ?? '')) : '';
         $rawDate = $colMap['date'] !== null ? trim((string) ($row[$colMap['date']] ?? '')) : '';
-        if ($rawDate === '') {
+        $blank = true;
+        foreach ($colMap as $field => $colKey) {
+            if ($colKey !== null && trim((string) ($row[$colKey] ?? '')) !== '') {
+                $blank = false;
+                break;
+            }
+        }
+        if ($blank) {
             continue;
         }
         $dt = jdv_parse_mpv_date($rawDate);
         if ($dt === null) {
+            // A row with content but no parseable date cannot be placed.
+            $undated++;
             continue;
         }
 
@@ -380,7 +410,7 @@ function jdv_read_csv_records(string $filePath): array
     }
 
     fclose($fh);
-    return $records;
+    return ['records' => $records, 'undated' => $undated];
 }
 
 // Cache only public HTTPS images. Pin the resolved address for the connection and
@@ -431,7 +461,179 @@ function jdv_cache_police_image(string $url, string $directory): ?string
     return '/data/img/police/' . $name;
 }
 
-function jdv_police_parts(string $source, string $imageDirectory, ?string $week = null, ?callable $cache = null): array
+// The Monday of the ISO week (Mon-Sun) holding the given date.
+function jdv_police_week_start(string $date): string
+{
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $date, new DateTimeZone('UTC'));
+    if ($dt === false) {
+        throw new RuntimeException('Invalid record date.');
+    }
+    $day = (int) $dt->format('N');
+    return $dt->modify('-' . ($day - 1) . ' days')->format('Y-m-d');
+}
+
+// Record key for diff and withholding: SHA-256 of name, date, city, state, article URL.
+function jdv_police_record_key(array $record): string
+{
+    return hash('sha256', implode("\n", [
+        $record['name'], $record['date'], $record['city'], $record['state'], $record['article_url'],
+    ]));
+}
+
+// The ten source fields, in a fixed order, as the diff content signature.
+function jdv_police_record_row(array $record): array
+{
+    return [
+        $record['name'], $record['age'], $record['race'], $record['gender'], $record['image_url'],
+        $record['date'], $record['city'], $record['state'], $record['officers'], $record['article_url'],
+    ];
+}
+
+// Approved records of the live store, keyed by record key. A week file that
+// is missing or unreadable contributes nothing; its records surface as added
+// in the next candidate, which is the honest direction.
+function jdv_police_approved_records(string $live): array
+{
+    $indexPath = "$live/police-rooms.json";
+    if (!is_file($indexPath)) {
+        return [];
+    }
+    $out = [];
+    $index = jdv_json(file_get_contents($indexPath));
+    foreach ($index->records ?? [] as $entry) {
+        $file = $entry->file ?? null;
+        if (!is_string($file) || !preg_match('/^police-week-\d{4}-\d{2}-\d{2}\.json$/D', $file)) {
+            continue;
+        }
+        $path = "$live/$file";
+        if (!is_file($path)) {
+            continue;
+        }
+        try {
+            $week = jdv_json(file_get_contents($path));
+        } catch (Throwable $ignored) {
+            continue;
+        }
+        foreach ($week->records ?? [] as $record) {
+            if (!is_object($record) || !is_string($record->name ?? null)) {
+                continue;
+            }
+            $row = [
+                'name' => (string) $record->name,
+                'age' => (string) ($record->age ?? ''),
+                'race' => (string) ($record->race ?? ''),
+                'gender' => (string) ($record->gender ?? ''),
+                'image_url' => (string) ($record->image_url ?? ''),
+                'date' => (string) ($record->date ?? ''),
+                'city' => (string) ($record->city ?? ''),
+                'state' => (string) ($record->state ?? ''),
+                'officers' => (string) ($record->officers ?? ''),
+                'article_url' => (string) ($record->article_url ?? ''),
+            ];
+            $out[jdv_police_record_key($row)] = implode("\x1f", jdv_police_record_row($row));
+        }
+    }
+    return $out;
+}
+
+/**
+ * Cache photos for every distinct image URL, skipping any URL whose cache
+ * file already exists (an already-cached photo is never fetched again, which
+ * is what makes a stopped step resumable). Returns the public path per URL
+ * plus this run's fetched/failed counts. A failed photo never blocks a
+ * record: a null return or a RuntimeException from the fetcher counts as a
+ * failed photo and the record simply carries no cached path. Any other
+ * Throwable aborts the pull with nothing written (an interrupted step).
+ * Fetches land in a staging directory inside the cache and move into place
+ * by a same-directory rename, so a stopped run can never leave a partial
+ * file in the cache.
+ */
+function jdv_police_photo_step(array $records, string $cacheDir, ?callable $cache): array
+{
+    $fetch = $cache ?? 'jdv_cache_police_image';
+    $urls = [];
+    foreach ($records as $record) {
+        $url = $record['image_url'];
+        if ($url === '' || isset($urls[$url])) {
+            continue;
+        }
+        $urls[$url] = true;
+    }
+
+    // Sweep staging directories left by a stopped earlier run.
+    foreach (glob("$cacheDir/.fetch-*") ?: [] as $stale) {
+        jdv_police_remove_tree($stale);
+    }
+    $fetchDir = "$cacheDir/.fetch-" . bin2hex(random_bytes(8));
+    if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0755, true) && !is_dir($cacheDir)) {
+        throw new RuntimeException('Photo cache directory unavailable.');
+    }
+    if (!mkdir($fetchDir, 0755, true) && !is_dir($fetchDir)) {
+        throw new RuntimeException('Unable to stage photo fetches.');
+    }
+
+    $references = [];
+    $fetched = 0;
+    $failed = 0;
+    try {
+        foreach (array_keys($urls) as $url) {
+            $hash = sha1($url);
+            foreach (['jpg', 'png', 'webp'] as $ext) {
+                if (is_file("$cacheDir/$hash.$ext")) {
+                    $references[$url] = "/data/img/police/$hash.$ext";
+                    continue 2;
+                }
+            }
+            try {
+                $path = $fetch($url, $fetchDir);
+            } catch (RuntimeException $ignored) {
+                // A failed photo never prevents the record.
+                $path = null;
+            }
+            if (!is_string($path)
+                || !preg_match('~^/data/img/police/([a-f0-9]{40}\.(jpg|png|webp))$~D', $path, $m)
+                || !str_starts_with($m[1], $hash . '.')
+                || !is_file("$fetchDir/$m[1]")) {
+                $failed++;
+                continue;
+            }
+            $target = "$cacheDir/$m[1]";
+            if (!is_file($target) && !@rename("$fetchDir/$m[1]", $target)) {
+                $failed++;
+                continue;
+            }
+            $references[$url] = "/data/img/police/$m[1]";
+            $fetched++;
+        }
+    } finally {
+        jdv_police_remove_tree($fetchDir);
+    }
+
+    return ['references' => $references, 'fetched' => $fetched, 'failed' => $failed];
+}
+
+function jdv_police_remove_tree(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    foreach (new FilesystemIterator($dir) as $entry) {
+        if ($entry->isDir() && !$entry->isLink()) {
+            jdv_police_remove_tree($entry->getPathname());
+        } else {
+            @unlink($entry->getPathname());
+        }
+    }
+    @rmdir($dir);
+}
+
+/**
+ * Download (or open) the source, parse every row, cache photos for every
+ * distinct image URL, and return the full pull parts: every dated record
+ * (sorted date descending then name ascending), the undated count, the
+ * source hash and route, and the photo counts.
+ */
+function jdv_police_pull_parts(string $source, string $cacheDir, ?callable $cache): array
 {
     ini_set('memory_limit', '256M');
     $tempSource = null;
@@ -443,52 +645,44 @@ function jdv_police_parts(string $source, string $imageDirectory, ?string $week 
         throw new RuntimeException('Source file does not exist or is not readable.');
     }
     try {
-        if (filesize($localPath) === 0) throw new RuntimeException('Source file is empty.');
+        if (filesize($localPath) === 0) {
+            throw new RuntimeException('Source file is empty.');
+        }
+        $sourceHash = hash_file('sha256', $localPath);
         $magic = (string) file_get_contents($localPath, false, null, 0, 4);
         $xlsx = str_starts_with($magic, "PK\x03\x04") || str_ends_with(strtolower($source), '.xlsx');
-        $all = $xlsx ? jdv_read_xlsx_records($localPath) : jdv_read_csv_records($localPath);
-        if (!$all) throw new RuntimeException('No valid dated records found in source file.');
-        $dates = array_column($all, 'date');
-        $min = min($dates);
-        $max = max($dates);
-        if ($week !== null) {
-            $day = DateTimeImmutable::createFromFormat('!Y-m-d', $week, new DateTimeZone('UTC'));
-            if (!$day || $day->format('Y-m-d') !== $week || $day->format('N') !== '1')
-                throw new RuntimeException('Week must be a valid Monday (YYYY-MM-DD).');
-            $start = $week;
-            $end = $day->modify('+6 days')->format('Y-m-d');
-        } else {
-            $last = new DateTimeImmutable($max, new DateTimeZone('UTC'));
-            $day = (int) $last->format('N');
-            $end = $day === 7 ? $last : $last->modify("-$day days");
-            $start = $end->modify('-6 days')->format('Y-m-d');
-            $end = $end->format('Y-m-d');
+        $parsed = $xlsx ? jdv_read_xlsx_records($localPath) : jdv_read_csv_records($localPath);
+        $records = $parsed['records'];
+        if (!$records) {
+            throw new RuntimeException('No dated records found in source file.');
         }
-        $records = array_values(array_filter($all, static fn($r) => $r['date'] >= $start && $r['date'] <= $end));
-        if (!$records) throw new RuntimeException('Zero records found for selected week.');
         usort($records, static fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['name'], $b['name']));
+
+        $photos = jdv_police_photo_step($records, $cacheDir, $cache);
         foreach ($records as &$record) {
-            try {
-                $cached = ($cache ?? 'jdv_cache_police_image')($record['image_url'], $imageDirectory);
-                if ($cached !== null) $record['image_cached'] = $cached;
-            } catch (Throwable $ignored) {
-                // A failed photo never prevents publication of the source record.
+            $reference = $photos['references'][$record['image_url']] ?? null;
+            if ($reference !== null) {
+                $record['image_cached'] = $reference;
             }
         }
         unset($record);
-        $full = $min <= '2014-01-01' && $min < $start;
+
+        $dates = array_column($records, 'date');
         return [
-            'source'=>['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
-                'release'=>null, 'route'=>$xlsx ? 'xlsx' : 'csv', 'max_incident_date'=>$max],
-            'credit'=>'Data: Mapping Police Violence',
-            'coverage'=>['start'=>$start, 'end'=>$end],
-            'totals'=>['window'=>count($records), 'all_time'=>$full ? count($all) : null,
-                'all_time_since'=>$min, 'all_time_through'=>$max,
-                'all_time_basis'=>$full ? 'count of dated rows in the source file pulled in this run' : 'not stated: source does not establish full historical coverage'],
-            'records'=>$records,
+            'records' => $records,
+            'undated' => $parsed['undated'],
+            'route' => $xlsx ? 'xlsx' : 'csv',
+            'source_sha256' => $sourceHash,
+            'min' => min($dates),
+            'max' => max($dates),
+            'photos_fetched' => $photos['fetched'],
+            'photos_failed' => $photos['failed'],
+            'photo_count' => count($photos['references']),
         ];
     } finally {
-        if ($tempSource !== null && is_file($tempSource)) @unlink($tempSource);
+        if ($tempSource !== null && is_file($tempSource)) {
+            @unlink($tempSource);
+        }
     }
 }
 
@@ -515,78 +709,287 @@ function jdv_police_hash($coverage, array $records): string
     ]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 }
 
-function jdv_build_police_data(string $source, string $outputPath, ?string $pending = null, ?string $week = null, ?callable $cache = null): array
+/**
+ * Build a candidate pull of every dated row of the source file into the
+ * pending store. One directory per pull under <pending>/pulls/, never
+ * served; the live store only ever receives the status file. The output
+ * path names the live directory (status and the approved store used for
+ * the diff).
+ */
+function jdv_build_police_data(string $source, string $outputPath, ?string $pending = null, ?callable $cache = null): array
 {
     require_once dirname(__DIR__) . '/lib/pipeline.php';
     $pending = $pending ?? dirname(__DIR__) . '/var/pending/police';
     $live = dirname($outputPath);
-    // Stage outside both destinations so a failed pull cannot change either.
-    $stage = sys_get_temp_dir() . '/jdv-police-' . bin2hex(random_bytes(12));
-    if (!mkdir($stage, 0700)) throw new RuntimeException('Unable to stage Police output.');
     $lock = fopen(sys_get_temp_dir() . '/jdv-police-lock-' . hash('sha256', $live . "\0" . $pending), 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         if ($lock) fclose($lock);
-        @rmdir($stage);
         throw new RuntimeException('Police output is locked.');
     }
     $previous = null;
+    $staging = null;
     try {
         $previous = jdv_status_read($live, 'police-murders');
-        $parts = jdv_police_parts($source, "$stage/img", $week, $cache);
+
+        $pull = jdv_police_pull_parts($source, "$pending/img", $cache);
+        $pullId = 'pull-' . substr($pull['source_sha256'], 0, 16);
+        $now = jdv_now();
+        $today = substr($now, 0, 10);
+
+        // Group every dated record into its Monday-to-Sunday week.
+        $weeks = [];
+        foreach ($pull['records'] as $record) {
+            $weeks[jdv_police_week_start($record['date'])][] = $record;
+        }
+        ksort($weeks);
+
+        // Diff against the approved store.
+        $approved = jdv_police_approved_records($live);
+        $candidate = [];
+        foreach ($pull['records'] as $record) {
+            $candidate[jdv_police_record_key($record)] = implode("\x1f", jdv_police_record_row($record));
+        }
+        $added = count(array_diff_key($candidate, $approved));
+        $removed = count(array_diff_key($approved, $candidate));
+        $changed = 0;
+        foreach ($candidate as $key => $signature) {
+            if (isset($approved[$key]) && $approved[$key] !== $signature) {
+                $changed++;
+            }
+        }
+        $approvedCount = count($approved);
+        $short = $approvedCount > 0 && count($candidate) < $approvedCount * 0.99;
+
+        // Stage the pull directory inside the pending store, under a name
+        // that is not a pull, so a failure or a stop never touches a pull.
+        if (!is_dir("$pending/pulls") && !@mkdir("$pending/pulls", 0755, true) && !is_dir("$pending/pulls")) {
+            throw new RuntimeException('Pending pull directory unavailable.');
+        }
+        foreach (glob("$pending/pulls/.incoming-*") ?: [] as $stale) {
+            jdv_police_remove_tree($stale);
+        }
+        foreach (glob("$pending/pulls/.retired-*") ?: [] as $stale) {
+            jdv_police_remove_tree($stale);
+        }
+        $staging = "$pending/pulls/.incoming-$pullId-" . bin2hex(random_bytes(6));
+        if (!mkdir($staging, 0700, true)) {
+            throw new RuntimeException('Unable to stage candidate pull.');
+        }
+
         $spec = jdv_shape('police-murders');
-        $code = jdv_run('police-murders', $stage, $spec, static function () use ($parts) {
-            $parts['source'] = (object) $parts['source'];
-            $parts['coverage'] = (object) $parts['coverage'];
-            $parts['totals'] = (object) $parts['totals'];
-            $parts['records'] = array_map(static fn($r) => (object) $r, $parts['records']);
-            return $parts;
-        }, ['source_newest'=>$parts['source']['max_incident_date'], 'max_age_days'=>21,
-            'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local']);
-        if ($code !== 0) throw new RuntimeException('Police staging failed.');
-        $data = jdv_json(file_get_contents("$stage/police-murders.json"));
-        $hash = jdv_police_hash($data->coverage, $data->records);
-        $data->content_sha256 = $hash;
-        $file = 'police-week-' . $data->coverage->start . '.json';
-        $state = 'new';
-        $indexPath = "$live/police-rooms.json";
-        if (is_file($indexPath)) {
-            $index = jdv_json(file_get_contents($indexPath));
-            if (!isset($index->records) || !is_array($index->records)) throw new RuntimeException('Invalid rooms index.');
-            foreach ($index->records as $room) {
-                if (($room->week_start ?? null) !== $data->coverage->start) continue;
-                if (!isset($room->pull_sha256)) throw new RuntimeException('Invalid rooms index entry.');
-                $state = $room->pull_sha256 === $hash ? 'unchanged' : 'revision';
-                break;
-            }
-        }
-        if ($state !== 'unchanged') {
-            if (!is_dir($pending) && !mkdir($pending, 0755, true) && !is_dir($pending))
-                throw new RuntimeException('Pending directory unavailable.');
-            $images = glob("$stage/img/*") ?: [];
-            if ($images && !is_dir("$pending/img") && !mkdir("$pending/img", 0755, true) && !is_dir("$pending/img"))
-                throw new RuntimeException('Pending image directory unavailable.');
-            foreach ($images as $image) {
-                $bytes = file_get_contents($image);
-                if ($bytes === false) throw new RuntimeException('Unable to read staged image.');
-                $target = "$pending/img/" . basename($image);
-                $tmp = "$target.tmp-" . bin2hex(random_bytes(8));
-                try {
-                    if (file_put_contents($tmp, $bytes) !== strlen($bytes) || !rename($tmp, $target))
-                        throw new RuntimeException('Unable to write pending image.');
-                } finally { if (is_file($tmp)) @unlink($tmp); }
-            }
-            $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-            jdv_atomic("$pending/$file", $json, static function ($o) use ($spec, $data) {
-                jdv_validate($o, 'police-murders', $spec, $data->updated);
+        $full = $pull['min'] <= '2014-01-01';
+        $fileNames = [];
+        $entries = [];
+        foreach ($weeks as $monday => $weekRecords) {
+            $end = gmdate('Y-m-d', strtotime($monday . ' +6 days UTC'));
+            $parts = [
+                'source' => (object) ['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
+                    'release'=>null, 'route'=>$pull['route'], 'max_incident_date'=>$pull['max']],
+                'credit' => 'Data: Mapping Police Violence',
+                'coverage' => (object) ['start'=>$monday, 'end'=>$end],
+                'totals' => (object) ['window'=>count($weekRecords), 'all_time'=>$full ? count($pull['records']) : null,
+                    'all_time_since'=>$pull['min'], 'all_time_through'=>$pull['max'],
+                    'all_time_basis'=>$full ? 'count of dated rows in the source file pulled in this run'
+                        : 'not stated: source does not establish full historical coverage'],
+                'records' => array_map(static fn($r) => (object) $r, $weekRecords),
+            ];
+            $data = jdv_envelope('police-murders', $spec, $parts, $now);
+            jdv_validate($data, 'police-murders', $spec, $today);
+            $data->content_sha256 = jdv_police_hash($data->coverage, $data->records);
+            $file = 'police-week-' . $monday . '.json';
+            $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            jdv_atomic("$staging/$file", $json, static function ($o) use ($spec, $today) {
+                jdv_validate($o, 'police-murders', $spec, $today);
             });
+            $fileNames[] = $file;
+            $entries[] = (object) [
+                'week_start'=>$monday, 'week_end'=>$end, 'month'=>substr($monday, 0, 7),
+                'file'=>$file, 'count'=>count($weekRecords),
+                'sha256'=>hash_file('sha256', "$staging/$file"),
+                'pull_sha256'=>$data->content_sha256,
+            ];
         }
-        $status = (array) jdv_json(file_get_contents("$stage/status/police-murders.json"));
-        $status['files'] = [$file];
+
+        usort($entries, static fn($a, $b) => strcmp($b->week_start, $a->week_start));
+        $index = (object) [
+            'schema'=>'jdv-pull-index/1', 'exhibit'=>'police-murders',
+            'pull_id'=>$pullId, 'pulled_at'=>$now,
+            'source'=>(object) ['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
+                'release'=>null, 'route'=>$pull['route'], 'max_incident_date'=>$pull['max']],
+            'credit'=>'Data: Mapping Police Violence',
+            'coverage'=>(object) ['start'=>$entries[count($entries) - 1]->week_start, 'end'=>$entries[0]->week_end],
+            'totals'=>(object) ['weeks'=>count($entries), 'records'=>count($pull['records'])],
+            'records'=>$entries,
+        ];
+        $indexCheck = static function ($o) use ($staging) {
+            if ($o->schema !== 'jdv-pull-index/1' || $o->exhibit !== 'police-murders'
+                || !preg_match('/^pull-[a-f0-9]{16}$/D', $o->pull_id)) {
+                throw new RuntimeException('Invalid pull index identity');
+            }
+            if (!jdv_date($o->source->max_incident_date ?? null) || !jdv_date($o->coverage->start)
+                || !jdv_date($o->coverage->end) || $o->coverage->start > $o->coverage->end
+                || !is_array($o->records) || !$o->records) {
+                throw new RuntimeException('Invalid pull index fields');
+            }
+            $last = null;
+            $count = 0;
+            foreach ($o->records as $entry) {
+                if (!jdv_date($entry->week_start) || !jdv_date($entry->week_end)
+                    || gmdate('N', strtotime($entry->week_start . ' UTC')) !== '1'
+                    || gmdate('Y-m-d', strtotime($entry->week_start . ' +6 days UTC')) !== $entry->week_end
+                    || $entry->month !== substr($entry->week_start, 0, 7)
+                    || $entry->file !== 'police-week-' . $entry->week_start . '.json'
+                    || ($last !== null && $entry->week_start >= $last)
+                    || !is_int($entry->count) || $entry->count < 1
+                    || !is_string($entry->sha256) || !preg_match('/^[a-f0-9]{64}$/D', $entry->sha256)
+                    || !is_string($entry->pull_sha256) || !preg_match('/^[a-f0-9]{64}$/D', $entry->pull_sha256)) {
+                    throw new RuntimeException('Invalid pull index entry');
+                }
+                $path = "$staging/{$entry->file}";
+                if (!is_file($path) || hash_file('sha256', $path) !== $entry->sha256) {
+                    throw new RuntimeException('Pull index hash mismatch');
+                }
+                $week = jdv_json(file_get_contents($path));
+                if (count($week->records) !== $entry->count
+                    || ($week->content_sha256 ?? null) !== $entry->pull_sha256) {
+                    throw new RuntimeException('Pull index week mismatch');
+                }
+                $last = $entry->week_start;
+                $count += $entry->count;
+            }
+            if ($o->totals->weeks !== count($o->records) || $o->totals->records !== $count
+                || $o->coverage->start !== $o->records[count($o->records) - 1]->week_start
+                || $o->coverage->end !== $o->records[0]->week_end) {
+                throw new RuntimeException('Invalid pull index totals');
+            }
+        };
+        $indexJson = json_encode($index, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        jdv_atomic("$staging/index.json", $indexJson, $indexCheck);
+        $fileNames[] = 'index.json';
+
+        $files = [];
+        $totalBytes = 0;
+        foreach ($fileNames as $fileName) {
+            $files[$fileName] = hash_file('sha256', "$staging/$fileName");
+            $totalBytes += filesize("$staging/$fileName");
+        }
+        $manifest = (object) [
+            'schema'=>'jdv-pull-manifest/1', 'exhibit'=>'police-murders',
+            'pull_id'=>$pullId, 'pulled_at'=>$now,
+            'source'=>(object) ['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
+                'route'=>$pull['route'], 'max_incident_date'=>$pull['max'], 'sha256'=>$pull['source_sha256']],
+            'coverage'=>(object) ['start'=>$pull['min'], 'end'=>$pull['max']],
+            'counts'=>(object) ['records'=>count($pull['records']), 'undated'=>$pull['undated'], 'weeks'=>count($entries)],
+            'diff'=>(object) ['approved_records'=>$approvedCount, 'added'=>$added, 'removed'=>$removed,
+                'changed'=>$changed, 'short_pull'=>$short],
+            'photos'=>(object) ['count'=>$pull['photo_count'], 'fetched'=>$pull['photos_fetched'],
+                'failed'=>$pull['photos_failed']],
+            'total_bytes'=>$totalBytes,
+            'files'=>(object) $files,
+        ];
+        $manifestCheck = static function ($o) use ($staging, $pullId) {
+            if ($o->schema !== 'jdv-pull-manifest/1' || $o->exhibit !== 'police-murders'
+                || $o->pull_id !== $pullId || !preg_match('/^pull-[a-f0-9]{16}$/D', $o->pull_id)) {
+                throw new RuntimeException('Invalid manifest identity');
+            }
+            if (!jdv_date($o->source->max_incident_date ?? null) || !jdv_date($o->coverage->start)
+                || !jdv_date($o->coverage->end) || $o->coverage->start > $o->coverage->end
+                || !is_string($o->source->sha256) || !preg_match('/^[a-f0-9]{64}$/D', $o->source->sha256)) {
+                throw new RuntimeException('Invalid manifest fields');
+            }
+            $sum = 0;
+            $seen = [];
+            foreach ((array) $o->files as $fileName => $hash) {
+                if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)
+                    || !preg_match('/^(?:police-week-\d{4}-\d{2}-\d{2}|index)\.json$/D', (string) $fileName)) {
+                    throw new RuntimeException('Invalid manifest file entry');
+                }
+                $path = "$staging/$fileName";
+                if (!is_file($path) || hash_file('sha256', $path) !== $hash) {
+                    throw new RuntimeException('Manifest hash mismatch');
+                }
+                $sum += filesize($path);
+                $seen[] = $fileName;
+            }
+            $index = jdv_json(file_get_contents("$staging/index.json"));
+            if (!in_array('index.json', $seen, true) || count($seen) !== count($index->records) + 1
+                || !is_int($o->total_bytes) || $o->total_bytes !== $sum) {
+                throw new RuntimeException('Invalid manifest files or bytes');
+            }
+            if (!is_int($o->counts->records) || !is_int($o->counts->undated) || $o->counts->undated < 0
+                || !is_int($o->counts->weeks) || $o->counts->weeks < 1
+                || $o->counts->records !== $index->totals->records
+                || $o->counts->weeks !== $index->totals->weeks
+                || $o->counts->records !== array_sum(array_column($index->records, 'count'))) {
+                throw new RuntimeException('Invalid manifest counts');
+            }
+            if (!is_int($o->diff->approved_records) || $o->diff->approved_records < 0
+                || !is_int($o->diff->added) || $o->diff->added < 0
+                || !is_int($o->diff->removed) || $o->diff->removed < 0
+                || !is_int($o->diff->changed) || $o->diff->changed < 0
+                || $o->diff->added + $o->diff->changed > $o->counts->records
+                || !is_bool($o->diff->short_pull)
+                || $o->diff->short_pull !== ($o->diff->approved_records > 0
+                    && $o->counts->records < $o->diff->approved_records * 0.99)) {
+                throw new RuntimeException('Invalid manifest diff');
+            }
+            if (!is_int($o->photos->count) || $o->photos->count < 0
+                || !is_int($o->photos->fetched) || $o->photos->fetched < 0
+                || !is_int($o->photos->failed) || $o->photos->failed < 0
+                || $o->photos->count > $o->counts->records) {
+                throw new RuntimeException('Invalid manifest photos');
+            }
+        };
+        jdv_atomic("$staging/manifest.json",
+            json_encode($manifest, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            $manifestCheck);
+
+        // Place the candidate: retire any earlier pull of the same content,
+        // move the staging directory in, and roll back on failure.
+        $target = "$pending/pulls/$pullId";
+        $retired = null;
+        if (is_dir($target)) {
+            $retired = "$pending/pulls/.retired-$pullId-" . bin2hex(random_bytes(6));
+            if (!rename($target, $retired)) {
+                throw new RuntimeException('Unable to retire previous candidate.');
+            }
+        }
+        try {
+            if (!rename($staging, $target)) {
+                throw new RuntimeException('Unable to place candidate pull.');
+            }
+            $staging = null;
+        } catch (Throwable $e) {
+            if ($retired !== null && !is_dir($target)) {
+                @rename($retired, $target);
+            }
+            throw $e;
+        }
+        if ($retired !== null) {
+            jdv_police_remove_tree($retired);
+        }
+
+        $status = [
+            'schema'=>'jdv-status/1', 'exhibit'=>'police-murders', 'state'=>'ok', 'stale_reason'=>null,
+            'last_good_at'=>$now, 'last_attempt_at'=>$now, 'last_error'=>null,
+            'source_newest'=>$pull['max'], 'files'=>["pulls/$pullId"],
+            'run_place'=>defined('JDV_POLICE_RUN_PLACE') ? JDV_POLICE_RUN_PLACE : 'local',
+        ];
+        if (strtotime($pull['max']) < strtotime($today . ' UTC') - 21 * 86400) {
+            $status['state'] = 'stale';
+            $status['stale_reason'] = 'source_behind';
+        }
         jdv_status_write($live, 'police-murders', $status);
-        return ['output'=>"$pending/$file", 'pending'=>$file, 'state'=>$state,
-            'count'=>$data->totals->window, 'week_start'=>$data->coverage->start,
-            'week_end'=>$data->coverage->end, 'max_source_date'=>$data->source->max_incident_date,
-            'total_source_rows'=>$data->totals->all_time, 'envelope'=>$data];
+
+        return [
+            'pull_id'=>$pullId, 'pull_dir'=>$target, 'pending'=>"pulls/$pullId",
+            'records'=>count($pull['records']), 'weeks'=>count($entries), 'undated'=>$pull['undated'],
+            'coverage_start'=>$pull['min'], 'coverage_end'=>$pull['max'],
+            'max_source_date'=>$pull['max'], 'source_sha256'=>$pull['source_sha256'], 'route'=>$pull['route'],
+            'photos'=>$pull['photo_count'], 'photos_fetched'=>$pull['photos_fetched'], 'photos_failed'=>$pull['photos_failed'],
+            'approved_records'=>$approvedCount, 'added'=>$added, 'removed'=>$removed, 'changed'=>$changed,
+            'short_pull'=>$short, 'total_bytes'=>$totalBytes,
+        ];
     } catch (Throwable $e) {
         jdv_status_write($live, 'police-murders', [
             'schema'=>'jdv-status/1', 'exhibit'=>'police-murders', 'state'=>'stale',
@@ -597,12 +1000,9 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
         ]);
         throw $e;
     } finally {
-        foreach (glob("$stage/img/*") ?: [] as $image) @unlink($image);
-        foreach (["$stage/police-murders.json", "$stage/.lock-police-murders", "$stage/status/police-murders.json"] as $filePath)
-            if (is_file($filePath)) @unlink($filePath);
-        @rmdir("$stage/img");
-        @rmdir("$stage/status");
-        @rmdir($stage);
+        if ($staging !== null) {
+            jdv_police_remove_tree($staging);
+        }
         flock($lock, LOCK_UN);
         fclose($lock);
     }
@@ -610,7 +1010,7 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
 
 // CLI entrypoint when executed directly
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    $opts = getopt('', ['source::', 'output::', 'pending:', 'week:']);
+    $opts = getopt('', ['source::', 'output::', 'pending:']);
     $source = isset($opts['source']) && is_string($opts['source']) && $opts['source'] !== ''
         ? $opts['source']
         : (getenv('MPV_SOURCE') ?: JDV_DEFAULT_MPV_SOURCE);
@@ -619,18 +1019,26 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
         : dirname(__DIR__) . '/public/data/police-latest-week.json';
 
     try {
-        $result = jdv_build_police_data($source, $output, $opts['pending'] ?? null, $opts['week'] ?? null);
+        $result = jdv_build_police_data($source, $output, $opts['pending'] ?? null);
         fwrite(
             STDOUT,
             sprintf(
-                "[%s] Wrote %d records (%s to %s) to %s (source max date: %s, total parsed: %d)\n",
+                "[%s] Wrote pull %s: %d records in %d weeks (%s to %s), %d undated, photos %d (fetched %d, failed %d), diff +%d/-%d/~%d against %d approved, short_pull=%s\n",
                 gmdate('Y-m-d H:i:s \U\T\C'),
-                $result['count'],
-                $result['week_start'],
-                $result['week_end'],
-                $result['output'],
-                $result['max_source_date'],
-                $result['total_source_rows']
+                $result['pull_id'],
+                $result['records'],
+                $result['weeks'],
+                $result['coverage_start'],
+                $result['coverage_end'],
+                $result['undated'],
+                $result['photos'],
+                $result['photos_fetched'],
+                $result['photos_failed'],
+                $result['added'],
+                $result['removed'],
+                $result['changed'],
+                $result['approved_records'],
+                $result['short_pull'] ? 'yes' : 'no'
             )
         );
         exit(0);
