@@ -23,7 +23,7 @@ Six interactive data exhibits that replace the Power BI site on justicedataviz.c
 ## Hard rules
 
 - **No secrets.** Never write a password, API key, token, or database credential into any file, issue, prompt, or commit. Connection values live outside this repo.
-- **No production access.** No agent connects to the live Hostinger database or the live domain. Test-path work only, until Slice 11.
+- **No production access.** No agent connects to the live Hostinger database or the live domain. Test-path work only, until Slice 14.
 - **Data honesty.** A plaque shows only fields its source holds (docs/DATA-SOURCES.md). Never invent a field, a date, or a figure. A failed data pull keeps the last good file; never publish an empty exhibit.
 - **Staging discipline.** Stage and commit only the files your issue names. Never `git add -A`.
 - **Finish the loop.** A build ends with: commit, push the named branch, verify the remote tip, and report all three on the issue.

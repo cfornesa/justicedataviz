@@ -10,7 +10,7 @@ Per-tool notes for this repo. The shared rules stand in AGENTS.md. The lane map 
 
 ## OpenCode Go
 
-- Lane: main implementation (Slices 1 to 5 and 7 to 12 builds; Slice 6 lanes are set by its own planning set), plus the review pass per slice.
+- Lane: main implementation (Slices 1 to 5 and 8 to 13 builds; Slice 6 Admin core builds 6A, 6D to 6J, and the 6L diff review; Slice 7 lanes are set by its own planning set), plus the review pass per slice.
 - Model is named per prompt: strongest build model for large work, strongest single-run model for the engine and the ICE aggregation, Flash-class for small edits, Haiku-class for review.
 - A review pass reads the diff only. It does not rewrite the work it reviews.
 
@@ -27,5 +27,5 @@ Per-tool notes for this repo. The shared rules stand in AGENTS.md. The lane map 
 
 ## Codex
 
-- Lane: merging and cutover only. Merges branches, verifies remote tips, runs the Slice 13 cutover.
+- Lane: merging and cutover only. Merges branches, verifies remote tips, runs the Slice 14 cutover.
 - Writes feature code only when the MODEL-ROUTING.md exit rule fires for a work class. When it does, the scorecard records it.
