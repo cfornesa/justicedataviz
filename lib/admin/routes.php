@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 function jdv_admin_routes(): array
 {
+    require_once __DIR__ . '/police.php';
+    jdv_admin_police_routes();
     // Handle the authenticated cards view before the shell rejects query strings.
     $uri = $_SERVER['REQUEST_URI'] ?? '';
     $path = explode('?', $uri, 2)[0];
