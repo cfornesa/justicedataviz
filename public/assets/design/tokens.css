@@ -1,0 +1,37 @@
+:root {
+  --jdv-color-surface-button: rgba(0, 0, 0, 0.55);
+  --jdv-color-surface-button-hover: rgba(0, 0, 0, 0.72);
+  --jdv-color-surface-panel: rgba(9, 14, 24, 0.94);
+  --jdv-color-surface-card: rgba(9, 14, 24, 0.98);
+  --jdv-color-backdrop: rgba(3, 7, 18, 0.82);
+  --jdv-color-border: rgba(255, 255, 255, 0.15);
+  --jdv-color-border-strong: #ffffff;
+  --jdv-color-icon: #ffffff;
+  --jdv-color-text: #ffffff;
+  --jdv-color-text-muted: rgba(255, 255, 255, 0.82);
+  --jdv-color-text-faint: rgba(255, 255, 255, 0.54);
+  --jdv-color-focus: #ffffff;
+  --jdv-size-button: 2.75rem;
+  --jdv-size-icon: 1.25rem;
+  --jdv-radius-button: 0.75rem;
+  --jdv-radius-panel: 1rem;
+  --jdv-radius-card: 1.25rem;
+  --jdv-radius-pill: 9999px;
+  --jdv-radius-tooltip: 0.35rem;
+  --jdv-radius-switch: 0.6rem;
+  --jdv-gap-button: 0.65rem;
+  --jdv-inset-overlay: 0.75rem;
+  --jdv-shadow-button: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --jdv-shadow-panel: 0 18px 40px rgba(0, 0, 0, 0.4);
+  --jdv-shadow-card: 0 24px 80px rgba(0, 0, 0, 0.5);
+  --jdv-blur-surface: 4px;
+  --jdv-blur-backdrop: 10px;
+  --jdv-focus-ring-width: 2px;
+  --jdv-focus-ring-offset: 2px;
+  --jdv-z-hud: 5;
+  --jdv-z-cluster: 6;
+  --jdv-z-overlay: 7;
+  --jdv-z-backdrop: 40;
+  --jdv-z-dialog: 41;
+  --jdv-z-toast: 50;
+}

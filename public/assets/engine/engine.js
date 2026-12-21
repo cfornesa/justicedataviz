@@ -1,8 +1,10 @@
 import { createRoom, registerObjectType } from './room.js?v=1.2.0';
 import { createLens } from './lens.js?v=1.2.0';
-import { createPlaque } from './plaque.js?v=1.2.0';
+import { createRecordView } from './plaque.js?v=1.3.0';
 import { createCountWall } from './wall.js?v=1.2.0';
-import { createControls } from './controls.js?v=1.2.0';
+import { createControls } from './controls.js?v=1.3.0';
+import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.3.0';
+import { getCapability } from '../design/capabilities.js?v=1.3.0';
 
 /**
  * Shared Justice Data Viz exhibit engine.
@@ -27,11 +29,17 @@ import { createControls } from './controls.js?v=1.2.0';
  * Data is a bare record array or { records: [...], totals: { all_time: integer } }.
  * Exhibits differ by data file, object builder, and room dressing only.
  *
+ * The control surface mounts from the design system in /assets/design/:
+ * the capability entry for the exhibit's slug rules which controls render,
+ * overlay.js owns every dialog open and close, and the help guide replaces
+ * the old HUD hint line. Exhibits without an entry mount no overlay buttons.
+ *
  * Test hooks: window.JDV_ENGINE exposes getState(), setWindow(window, { records, totals }),
  * getObjectScreenPoint(index), and capture() -> Promise<PNG Blob>. getState() includes
- * selectedFrame and controls ({ screenshot, download, fullscreen } visibility). The optional
- * records array and totals object are an in-memory test bypass; otherwise setWindow filters
- * the fetched file without refetching. The root carries data-object-count and data-window-id.
+ * selectedFrame and controls ({ screenshot, download, fullscreen, viewRecord } visibility).
+ * The optional records array and totals object are an in-memory test bypass; otherwise
+ * setWindow filters the fetched file without refetching. The root carries
+ * data-object-count and data-window-id.
  *
  * Performance caps: 300 objects per room; renderer pixel ratio 2; only the chosen
  * window is built; borders are instanced; photo/name textures load once, only for
@@ -39,8 +47,36 @@ import { createControls } from './controls.js?v=1.2.0';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.2.0';
+const ENGINE_VERSION = '1.3.0';
 const OBJECT_CAP = 300;
+
+const GUIDE_STEPS = [
+  {
+    icons: ['undo-2', 'redo-2'],
+    title: 'Look around',
+    text: 'Drag the view to look around the room. You can also turn with the buttons at the mid-left edge.',
+  },
+  {
+    icons: ['arrow-up'],
+    title: 'Move through the room',
+    text: 'Tap the floor to walk there, press the up and down arrows, or use the movement buttons at the mid-left edge.',
+  },
+  {
+    icons: ['chevron-left', 'chevron-right'],
+    title: 'Select a frame',
+    text: 'Press [ and ] to move through the frames one at a time.',
+  },
+  {
+    icons: ['maximize-2'],
+    title: 'Open a record',
+    text: 'Press Enter, tap a frame, or use the View record button to open the selected record full size.',
+  },
+  {
+    icons: ['camera'],
+    title: 'Keep what you see',
+    text: 'Screenshot saves the room as a picture. Download saves the record data.',
+  },
+];
 
 export { registerObjectType };
 
@@ -59,22 +95,19 @@ function text(value) {
 }
 
 function injectStyles() {
-  if (document.querySelector('link[data-jdv-engine-styles]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = `/assets/engine/engine.css?v=${ENGINE_VERSION}`;
-  link.dataset.jdvEngineStyles = '';
-  document.head.appendChild(link);
-}
-
-function makeButton(label, key) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'jdv-control-button';
-  button.setAttribute('aria-label', label);
-  button.textContent = label;
-  button.dataset.control = key;
-  return button;
+  const styles = [
+    ['data-jdv-engine-styles', `/assets/engine/engine.css?v=${ENGINE_VERSION}`],
+    ['data-jdv-design-tokens', `/assets/design/tokens.css?v=${ENGINE_VERSION}`],
+    ['data-jdv-design-overlay', `/assets/design/overlay.css?v=${ENGINE_VERSION}`],
+  ];
+  for (const [marker, href] of styles) {
+    if (document.querySelector(`link[${marker}]`)) continue;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.setAttribute(marker, '');
+    document.head.appendChild(link);
+  }
 }
 
 function createShell(root) {
@@ -90,28 +123,7 @@ function createShell(root) {
   lensMount.className = 'jdv-lens';
   const wallMount = document.createElement('div');
   wallMount.className = 'jdv-wall-mount';
-  const hint = document.createElement('span');
-  hint.className = 'jdv-hint';
-  hint.textContent = 'Drag to look · Tap a frame or the floor · Arrows navigate · [ ] select · Enter opens';
-  hud.append(lensMount, wallMount, hint);
-
-  const controlsElement = document.createElement('nav');
-  controlsElement.className = 'jdv-controls';
-  controlsElement.setAttribute('aria-label', 'Room controls');
-  const controls = {
-    forward: makeButton('Forward', 'forward'),
-    back: makeButton('Back', 'back'),
-    left: makeButton('Turn left', 'left'),
-    right: makeButton('Turn right', 'right'),
-    reset: makeButton('Reset view', 'reset'),
-  };
-  controlsElement.append(
-    controls.forward,
-    controls.back,
-    controls.left,
-    controls.right,
-    controls.reset,
-  );
+  hud.append(lensMount, wallMount);
 
   const loading = document.createElement('p');
   loading.className = 'jdv-loading';
@@ -132,9 +144,9 @@ function createShell(root) {
   list.className = 'jdv-fallback-list';
   fallback.append(reason, plainLink, list);
 
-  shell.append(stage, hud, controlsElement, loading, fallback);
+  shell.append(stage, hud, loading, fallback);
   root.appendChild(shell);
-  return { shell, stage, hud, lensMount, wallMount, controlsElement, controls, loading, fallback, reason, list };
+  return { shell, stage, hud, lensMount, wallMount, loading, fallback, reason, list };
 }
 
 function configurePlainLinks(root, exhibit) {
@@ -204,13 +216,26 @@ export async function mountExhibit(rootEl, options) {
   let request = null;
   let requestId = 0;
 
+  const owner = createDialogOwner(ui.shell);
+  const guide = createGuideDialog(ui.shell, owner, {
+    title: 'How to use this room',
+    steps: GUIDE_STEPS,
+  });
+  const recordView = createRecordView(ui.shell, owner, {
+    onNavigate(step) {
+      if (recordView.getState().recordIndex !== null) openFrame(step);
+    },
+  });
+
+  let surface = null;
+
   const batchNav = document.createElement('nav');
   batchNav.className = 'jdv-batch-nav';
   batchNav.setAttribute('aria-label', 'Record batches');
   batchNav.hidden = !source;
-  const previous = makeButton('Previous 20 records', 'previous-batch');
-  const next = makeButton('Next 20 records', 'next-batch');
-  const position = document.createElement('span');
+  const previous = createPill({ label: 'Previous 20 records' });
+  const next = createPill({ label: 'Next 20 records' });
+  const position = createPill({ label: '', staticText: true });
   position.setAttribute('aria-live', 'polite');
   position.setAttribute('aria-atomic', 'true');
   batchNav.append(previous, position, next);
@@ -227,17 +252,49 @@ export async function mountExhibit(rootEl, options) {
   next.addEventListener('click', () => moveBatch(1));
   let dataFailure = '';
 
-  const plaque = createPlaque(ui.shell, {
-    onClose() {
-      room?.focusCanvas();
-    },
-  });
   const wall = createCountWall(ui.wallMount);
   const lens = createLens(ui.lensMount, {
     onChange(id) {
       if (currentWindow?.id === id) api.setWindow(currentWindow);
     },
   });
+
+  function openFrame(index, { trigger } = {}) {
+    const record = currentWindowRecords[index];
+    if (!record) return;
+    selectedFrame = index;
+    const total = currentWindowRecords.length;
+    const builder = options.builder;
+    if (recordView.getState().open) {
+      recordView.show(record, index, total, builder);
+    } else {
+      recordView.open(record, index, total, builder, {
+        trigger: trigger ?? room?.canvas ?? null,
+      });
+    }
+    room.loadPhoto(index).then((image) => {
+      const state = recordView.getState();
+      if (state.open && state.recordIndex === index) {
+        recordView.setPhoto(image, options.builder.name(record));
+      }
+    });
+  }
+
+  function cycleFrame(direction) {
+    if (!room || fallback) return '';
+    const count = room.getFrameCount();
+    if (!count) return '';
+    const current = selectedFrame === null ? (direction > 0 ? -1 : 0) : selectedFrame;
+    selectedFrame = (current + direction + count) % count;
+    room.moveToFrame(selectedFrame);
+    return text(options.builder.name(currentWindowRecords[selectedFrame])) || 'Name withheld';
+  }
+
+  function openSelectedFrame(trigger) {
+    if (!room || fallback || selectedFrame === null) return;
+    room.moveToFrame(selectedFrame);
+    openFrame(selectedFrame, { trigger });
+  }
 
   function renderRecordList() {
     ui.list.replaceChildren();
@@ -262,10 +319,11 @@ export async function mountExhibit(rootEl, options) {
     fallback = reason;
     objectCount = 0;
     rootEl.dataset.objectCount = '0';
-    plaque.close();
+    recordView.close();
     ui.loading.hidden = true;
     ui.stage.hidden = true;
-    ui.controlsElement.hidden = true;
+    if (surface?.cluster) surface.cluster.hidden = true;
+    if (surface?.buttons.viewRecord) surface.buttons.viewRecord.hidden = true;
     actionControls?.setFallback(true);
     ui.fallback.hidden = false;
     ui.reason.textContent = reason;
@@ -277,7 +335,8 @@ export async function mountExhibit(rootEl, options) {
     ui.loading.hidden = true;
     ui.fallback.hidden = true;
     ui.stage.hidden = false;
-    ui.controlsElement.hidden = false;
+    if (surface?.cluster) surface.cluster.hidden = false;
+    if (surface?.buttons.viewRecord) surface.buttons.viewRecord.hidden = false;
     actionControls?.setFallback(false);
     room?.resize();
   }
@@ -290,13 +349,21 @@ export async function mountExhibit(rootEl, options) {
         objectCount,
         selectedFrame,
         controls: actionControls
-          ? actionControls.getState()
-          : { screenshot: false, download: false, fullscreen: false },
+          ? {
+            ...actionControls.getState(),
+            viewRecord: Boolean(surface?.buttons.viewRecord && !surface.buttons.viewRecord.hidden),
+          }
+          : {
+            screenshot: false,
+            download: false,
+            fullscreen: false,
+            viewRecord: false,
+          },
         windowTotal: currentWindowRecords.length,
         allTimeTotal,
         noDateCount,
         camera: room ? room.getCameraState() : { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
-        plaque: plaque.getState(),
+        plaque: recordView.getState(),
         ...(room ? room.getImageStats() : { imagesRequested: 0, imagesLoaded: 0, imagesFailed: 0 }),
         drawCalls: room ? room.getDrawCalls() : 0,
         fallback,
@@ -308,7 +375,7 @@ export async function mountExhibit(rootEl, options) {
       if (totals !== undefined) {
         allTimeTotal = Number.isInteger(totals?.all_time) ? totals.all_time : null;
       }
-      plaque.close();
+      recordView.close();
       room?.clearWindow();
       objectCount = 0;
       currentWindowRecords = [];
@@ -372,7 +439,7 @@ export async function mountExhibit(rootEl, options) {
         currentWindow = { id: text(loaded.id ?? loaded.windowId ?? loaded.window_id ?? loaded.batch?.id ?? loaded.label), label: text(loaded.label) };
         rootEl.dataset.windowId = currentWindow.id;
         rootEl.dataset.objectCount = '0';
-        plaque.close();
+        recordView.close();
         room?.clearWindow();
         selectedFrame = currentWindowRecords.length ? 0 : null;
         noDateCount = 0;
@@ -416,35 +483,6 @@ export async function mountExhibit(rootEl, options) {
     },
   };
 
-  function openFrame(index) {
-    const record = currentWindowRecords[index];
-    if (!record) return;
-    selectedFrame = index;
-    plaque.open(record, index, options.builder);
-    room.loadPhoto(index).then((image) => {
-      const state = plaque.getState();
-      if (state.open && state.recordIndex === index) {
-        plaque.setPhoto(image, options.builder.name(record));
-      }
-    });
-  }
-
-  function cycleFrame(direction) {
-    if (!room || fallback) return '';
-    const count = room.getFrameCount();
-    if (!count) return '';
-    const current = selectedFrame === null ? (direction > 0 ? -1 : 0) : selectedFrame;
-    selectedFrame = (current + direction + count) % count;
-    room.moveToFrame(selectedFrame);
-    return text(options.builder.name(currentWindowRecords[selectedFrame])) || 'Name withheld';
-  }
-
-  function openSelectedFrame() {
-    if (!room || fallback || selectedFrame === null) return;
-    room.moveToFrame(selectedFrame);
-    openFrame(selectedFrame);
-  }
-
   if (!source) {
     try {
       if (!exhibit.dataPath) throw new Error('The exhibit has no data file path.');
@@ -458,16 +496,36 @@ export async function mountExhibit(rootEl, options) {
     }
   }
 
+  surface = mountOverlay(ui.shell, getCapability(exhibit.slug), {
+    buttons: {
+      viewRecord: (button) => openSelectedFrame(button),
+      screenshot: () => actionControls?.requestScreenshot(),
+      download: null,
+      expand: () => actionControls?.toggleFullscreen(),
+      help: null,
+    },
+    cluster: {
+      move: { forward: true, back: true, turnLeft: true, turnRight: true, reset: true },
+    },
+  });
+  if (surface.buttons.help) owner.bindTrigger(surface.buttons.help, guide.registration, { popup: 'dialog' });
+
   if (!dataFailure) {
     try {
       const THREE = await import('../vendor/three/three.module.min.js');
-      room = createRoom(THREE, ui.stage, ui.controls, {
-        onFrame: openFrame,
+      room = createRoom(THREE, ui.stage, {
+        forward: surface.clusterButtons.forward ?? null,
+        back: surface.clusterButtons.back ?? null,
+        left: surface.clusterButtons.turnLeft ?? null,
+        right: surface.clusterButtons.turnRight ?? null,
+        reset: surface.clusterButtons.reset ?? null,
+      }, {
+        onFrame: (index) => openFrame(index, { trigger: room?.canvas ?? null }),
         onFloor() {
-          plaque.close();
+          recordView.close();
         },
         onEmpty() {
-          plaque.close();
+          recordView.close();
         },
         onContextLost() {
           roomFailure = 'The 3D graphics context was lost. Showing the record list.';
@@ -479,16 +537,25 @@ export async function mountExhibit(rootEl, options) {
     }
   }
 
-  actionControls = createControls(ui.hud, rootEl, options.controls, {
-    canvas: room?.canvas ?? null,
-    hasRoom: () => Boolean(room),
-    getWindow: () => currentWindow,
-    capture: () => room
-      ? room.capture()
-      : Promise.reject(new Error('The 3D room is not available to capture.')),
-    onFullscreenChange: () => room?.resize(),
-    onCycleFrame: cycleFrame,
-    onOpenFrame: openSelectedFrame,
+  actionControls = createControls({
+    shell: ui.shell,
+    owner,
+    groups: surface?.groups ?? null,
+    buttons: surface?.buttons ?? {},
+    entry: getCapability(exhibit.slug),
+    fullscreenTarget: rootEl,
+    input: options.controls,
+    hooks: {
+      canvas: room?.canvas ?? null,
+      hasRoom: () => Boolean(room),
+      getWindow: () => currentWindow,
+      capture: () => room
+        ? room.capture()
+        : Promise.reject(new Error('The 3D room is not available to capture.')),
+      onFullscreenChange: () => room?.resize(),
+      onCycleFrame: cycleFrame,
+      onOpenFrame: () => openSelectedFrame(room?.canvas ?? null),
+    },
   });
 
   let windows = [];
@@ -523,6 +590,7 @@ export async function mountExhibit(rootEl, options) {
   window.addEventListener('beforeunload', () => {
     request?.abort();
     actionControls?.dispose();
+    owner.dispose();
     room?.dispose();
   }, { once: true });
   return api;

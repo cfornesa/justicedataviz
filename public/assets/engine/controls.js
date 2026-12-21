@@ -1,3 +1,6 @@
+import { createPanel, createToast } from '../design/overlay.js?v=1.3.0';
+import { iconMarkup } from '../design/icons.js?v=1.3.0';
+
 let controlSequence = 0;
 
 function text(value) {
@@ -27,15 +30,6 @@ function httpUrl(value) {
   } catch {
     return '';
   }
-}
-
-function makeButton(label) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'jdv-control-button jdv-action-button';
-  button.textContent = label;
-  button.setAttribute('aria-label', label);
-  return button;
 }
 
 function blobToImage(blob) {
@@ -108,7 +102,7 @@ function imageVariance(context, width, height) {
   return sumSquares / count - mean * mean;
 }
 
-export function createControls(hud, fullscreenTarget, input, hooks) {
+export function createControls({ shell, owner, groups, buttons, entry, fullscreenTarget, input, hooks }) {
   const config = input && typeof input === 'object' ? input : {};
   const screenshot = config.screenshot && typeof config.screenshot === 'object' ? config.screenshot : null;
   const screenshotConfigured = Boolean(screenshot)
@@ -123,6 +117,9 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     && document.fullscreenEnabled === true
     && typeof fullscreenTarget.requestFullscreen === 'function'
     && typeof document.exitFullscreen === 'function';
+  const expandConfig = entry?.buttons?.expand && typeof entry.buttons.expand === 'object'
+    ? entry.buttons.expand
+    : null;
   let downloads = (Array.isArray(config.downloads) ? config.downloads : []).flatMap((item) => {
     const label = text(item?.label);
     const url = sameOriginUrl(item?.url);
@@ -130,69 +127,51 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     return label && url && filename ? [{ label, url, filename }] : [];
   });
 
-  const toolbar = document.createElement('div');
-  toolbar.className = 'jdv-action-bar';
-  toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Exhibit actions');
+  const toast = createToast(shell);
 
-  const status = document.createElement('p');
-  status.className = 'jdv-action-status';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  status.setAttribute('aria-atomic', 'true');
-  hud.prepend(toolbar, status);
+  const screenshotButton = buttons.screenshot ?? null;
+  const downloadButton = buttons.download ?? null;
+  const expandButton = buttons.expand ?? null;
 
-  const screenshotButton = makeButton('Screenshot');
-  toolbar.appendChild(screenshotButton);
+  let menu = null;
+  let list = null;
+  if (downloadButton && groups?.left) {
+    controlSequence += 1;
+    const menuId = `jdv-downloads-${controlSequence}`;
+    menu = createPanel({ id: menuId, label: 'Data downloads', menu: true, owner });
+    list = document.createElement('ul');
+    list.className = 'jdv-menu-list';
+    const credit = document.createElement('p');
+    credit.className = 'jdv-menu-source';
+    credit.textContent = sourceCredit;
+    menu.element.append(list, credit);
+    groups.left.appendChild(menu.element);
+    owner.bindTrigger(downloadButton, menu.registration);
+  }
 
-  const downloadWrap = document.createElement('div');
-  downloadWrap.className = 'jdv-download';
-  const downloadButton = makeButton('Download');
-  downloadButton.setAttribute('aria-haspopup', 'true');
-  downloadButton.setAttribute('aria-expanded', 'false');
-  controlSequence += 1;
-  const menuId = `jdv-downloads-${controlSequence}`;
-  downloadButton.setAttribute('aria-controls', menuId);
-  const menu = document.createElement('div');
-  menu.id = menuId;
-  menu.className = 'jdv-download-menu';
-  menu.setAttribute('role', 'region');
-  menu.setAttribute('aria-label', 'Data downloads');
-  menu.hidden = true;
-  const list = document.createElement('ul');
-  list.className = 'jdv-download-list';
   function renderDownloads() {
+    if (!list) return;
     list.replaceChildren();
     for (const item of downloads) {
-      const entry = document.createElement('li');
+      const entryItem = document.createElement('li');
       const link = document.createElement('a');
-      link.className = 'jdv-download-link';
+      link.className = 'jdv-menu-link';
       link.setAttribute('href', item.url);
       link.setAttribute('download', item.filename);
       link.textContent = item.label;
       link.addEventListener('click', (event) => {
-        closeMenu(false);
+        owner.closeIf(menu.registration, { returnFocus: false });
         if (event.defaultPrevented) {
           announce(`Download blocked: ${item.label}. Allow downloads for this site and try again.`);
         } else {
           announce(`Download requested: ${item.label}. If the browser blocked it, allow downloads and try again.`);
         }
       });
-      entry.appendChild(link);
-      list.appendChild(entry);
+      entryItem.appendChild(link);
+      list.appendChild(entryItem);
     }
   }
   renderDownloads();
-  const credit = document.createElement('p');
-  credit.className = 'jdv-download-source';
-  credit.textContent = sourceCredit;
-  menu.append(list, credit);
-  downloadWrap.append(downloadButton, menu);
-  toolbar.appendChild(downloadWrap);
-
-  const fullscreenButton = makeButton('Fullscreen');
-  fullscreenButton.setAttribute('aria-expanded', 'false');
-  toolbar.appendChild(fullscreenButton);
 
   let queryCaption = '';
   let fallback = false;
@@ -200,44 +179,37 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
   let disposed = false;
   const listeners = [];
   function listen(target, type, handler, options) {
+    if (!target) return;
     target.addEventListener(type, handler, options);
     listeners.push(() => target.removeEventListener(type, handler, options));
   }
   function announce(message) {
-    status.textContent = text(message);
-  }
-  function closeMenu(returnFocus) {
-    if (menu.hidden) return;
-    menu.hidden = true;
-    downloadButton.setAttribute('aria-expanded', 'false');
-    if (returnFocus) downloadButton.focus({ preventScroll: true });
-  }
-  function updateVisibility() {
-    const roomAvailable = !fallback && hooks.hasRoom();
-    screenshotButton.hidden = !screenshotConfigured || !captureSupported || !roomAvailable;
-    downloadWrap.hidden = downloads.length === 0;
-    fullscreenButton.hidden = !fullscreenSupported || !roomAvailable;
-    toolbar.hidden = screenshotButton.hidden && downloadWrap.hidden && fullscreenButton.hidden;
-    if (toolbar.hidden) closeMenu(false);
+    toast.show(message);
   }
 
-  listen(downloadButton, 'click', () => {
-    if (!menu.hidden) {
-      closeMenu(false);
-      return;
+  function setExpandedIcon(active) {
+    if (!expandButton || !expandConfig) return;
+    const icon = active ? expandConfig.activeIcon : expandConfig.icon;
+    const label = active ? expandConfig.activeLabel : expandConfig.label;
+    expandButton.innerHTML = iconMarkup(icon);
+    expandButton.setAttribute('aria-label', label);
+    expandButton.dataset.jdvTip = label;
+  }
+
+  function updateVisibility() {
+    const roomAvailable = !fallback && hooks.hasRoom();
+    if (screenshotButton) {
+      screenshotButton.hidden = !screenshotConfigured || !captureSupported || !roomAvailable;
     }
-    menu.hidden = false;
-    downloadButton.setAttribute('aria-expanded', 'true');
-  });
-  listen(document, 'keydown', (event) => {
-    if (event.key === 'Escape' && !menu.hidden) {
-      event.preventDefault();
-      closeMenu(true);
+    if (downloadButton) downloadButton.hidden = downloads.length === 0;
+    if (expandButton) expandButton.hidden = !fullscreenSupported || !roomAvailable;
+    if (groups?.left) {
+      const leftHidden = (!screenshotButton || screenshotButton.hidden)
+        && (!downloadButton || downloadButton.hidden);
+      groups.left.hidden = leftHidden;
+      if (leftHidden && menu) owner.closeIf(menu.registration, { returnFocus: false });
     }
-  });
-  listen(document, 'pointerdown', (event) => {
-    if (!menu.hidden && !downloadWrap.contains(event.target)) closeMenu(false);
-  });
+  }
 
   async function capture() {
     if (!screenshotConfigured || !captureSupported || fallback || !hooks.hasRoom()) {
@@ -294,8 +266,8 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     }
   }
 
-  listen(screenshotButton, 'click', async () => {
-    if (capturing) return;
+  async function requestScreenshot() {
+    if (capturing || !screenshotButton) return;
     capturing = true;
     screenshotButton.disabled = true;
     screenshotButton.setAttribute('aria-busy', 'true');
@@ -315,15 +287,15 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
       announce(`Screenshot download requested: ${blob.jdvFilename}. If the browser blocked it, allow downloads and try again.`);
     } catch (error) {
       if (captured) announce(`Screenshot download failed: ${error.message} No file was saved.`);
-      // capture() already reported its own failure in the shared status line.
+      // capture() already reported its own failure in the shared status toast.
     } finally {
       capturing = false;
       screenshotButton.disabled = false;
       screenshotButton.removeAttribute('aria-busy');
     }
-  });
+  }
 
-  listen(fullscreenButton, 'click', async () => {
+  async function toggleFullscreen() {
     try {
       if (document.fullscreenElement === fullscreenTarget) {
         await document.exitFullscreen();
@@ -333,10 +305,15 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     } catch (error) {
       announce(`Fullscreen failed: ${error.message}`);
     }
-  });
+  }
+
+  listen(expandButton, 'click', () => toggleFullscreen());
   listen(document, 'fullscreenchange', () => {
     const active = document.fullscreenElement === fullscreenTarget;
-    fullscreenButton.setAttribute('aria-expanded', String(active));
+    if (expandButton) {
+      expandButton.setAttribute('aria-expanded', String(active));
+      setExpandedIcon(active);
+    }
     hooks.onFullscreenChange();
     announce(active ? 'Fullscreen entered.' : 'Fullscreen exited.');
   });
@@ -362,6 +339,8 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
   return {
     announce,
     capture,
+    requestScreenshot,
+    toggleFullscreen,
     setQuery(data, currentWindow, state) {
       queryCaption = text(data.captionText);
       const url = sameOriginUrl(data.downloadUrl);
@@ -373,7 +352,7 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
         filename: `${filenamePart(screenshot?.slug)}-${filenamePart(period)}-batch-${filenamePart(data.batch?.number)}.json`,
       }] : [];
       renderDownloads();
-      closeMenu(false);
+      if (menu) owner.closeIf(menu.registration, { returnFocus: false });
       updateVisibility();
     },
     setFallback(value) {
@@ -383,9 +362,9 @@ export function createControls(hud, fullscreenTarget, input, hooks) {
     getState() {
       updateVisibility();
       return {
-        screenshot: !screenshotButton.hidden,
-        download: !downloadWrap.hidden,
-        fullscreen: !fullscreenButton.hidden,
+        screenshot: Boolean(screenshotButton && !screenshotButton.hidden),
+        download: Boolean(downloadButton && !downloadButton.hidden),
+        fullscreen: Boolean(expandButton && !expandButton.hidden),
       };
     },
     dispose() {
