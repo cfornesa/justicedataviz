@@ -47,7 +47,7 @@ function jdv_admin_shell_page(): void
     jdv_admin_layout('Signed in', <<<HTML
 <h1>Signed in</h1>
 <nav aria-label="Admin"><ul>
-  <li>Cards — not yet available</li>
+  <li><a href="/owner-admin/?v=cards">Exhibit cards</a></li>
   <li>Pending — not yet available</li>
   <li>Edit — not yet available</li>
   <li><a href="/owner-admin/?v=log">Actions log</a></li>
