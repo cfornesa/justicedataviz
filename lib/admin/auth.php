@@ -1,9 +1,16 @@
 <?php
 declare(strict_types=1);
 
-function jdv_admin_audit(string $event): void
+require_once __DIR__ . '/store.php';
+
+function jdv_admin_audit(string $event, ?PDO $db = null): void
 {
-    // The actions log is connected in a later issue.
+    try {
+        jdv_admin_action($db ?? jdv_get_pdo(), 'owner', $event, $event === 'lockout' ? 'fail' : 'ok');
+    } catch (Throwable) {
+        // Keep authentication available if the audit database is unavailable.
+        error_log('Admin audit insert unavailable.');
+    }
 }
 
 function jdv_admin_session(array $config): void

@@ -50,7 +50,7 @@ function jdv_admin_shell_page(): void
   <li>Cards — not yet available</li>
   <li>Pending — not yet available</li>
   <li>Edit — not yet available</li>
-  <li>Actions log — not yet available</li>
+  <li><a href="/owner-admin/?v=log">Actions log</a></li>
 </ul></nav>
 <form method="post" action="/owner-admin/">
   <input type="hidden" name="action" value="logout">
@@ -100,4 +100,20 @@ function jdv_admin_not_found(string $path): void
 </body>
 </html>
 HTML;
+}
+
+function jdv_admin_log_page(array $rows, int $page): void
+{
+    $body = '<h1>Actions log</h1><p><a href="/owner-admin/">Admin home</a></p><ol>';
+    foreach ($rows as $row) {
+        $parts = [];
+        foreach (['at', 'actor', 'action', 'slug', 'target', 'result', 'detail'] as $key) {
+            if ($row[$key] !== null) $parts[] = jdv_admin_escape((string) $row[$key]);
+        }
+        $body .= '<li>' . implode(' · ', $parts) . '</li>';
+    }
+    $body .= '</ol><nav aria-label="Log pages">';
+    if ($page > 1) $body .= '<a href="?v=log&amp;page=' . ($page - 1) . '">Previous</a> ';
+    if (count($rows) === 50) $body .= '<a href="?v=log&amp;page=' . ($page + 1) . '">Next</a>';
+    jdv_admin_layout('Actions log', $body . '</nav>');
 }
