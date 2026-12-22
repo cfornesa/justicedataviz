@@ -162,11 +162,47 @@ function run_query_checks(): int
                 json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         }
 
-        // Approve each week
+        // Build one candidate from the fixture weeks and use the pull gate.
         $noop = function() {};
-        foreach ($approvedWeeks as $week) {
-            police_approve($week, $live, $pending, [], false, $noop);
-        }
+        $approveFixtures = function () use ($live, $pending, $noop): void {
+            $id = 'pull-' . bin2hex(random_bytes(8));
+            $dir = "$pending/pulls/$id";
+            mkdir($dir, 0700, true);
+            $paths = glob("$pending/police-week-*.json");
+            rsort($paths, SORT_STRING);
+            $entries = [];
+            $files = [];
+            $count = 0;
+            foreach ($paths as $path) {
+                $week = jdv_json(file_get_contents($path));
+                $file = basename($path);
+                copy($path, "$dir/$file");
+                $files[$file] = hash_file('sha256', "$dir/$file");
+                $entries[] = (object)[
+                    'week_start'=>$week->coverage->start, 'week_end'=>$week->coverage->end,
+                    'month'=>substr($week->coverage->start, 0, 7), 'file'=>$file,
+                    'count'=>count($week->records), 'sha256'=>$files[$file],
+                    'pull_sha256'=>$week->content_sha256,
+                ];
+                $count += count($week->records);
+            }
+            $index = (object)[
+                'schema'=>'jdv-pull-index/1', 'exhibit'=>'police-murders', 'pull_id'=>$id,
+                'records'=>$entries, 'totals'=>(object)['records'=>$count, 'weeks'=>count($entries)],
+            ];
+            file_put_contents("$dir/index.json", police_json($index));
+            $files['index.json'] = hash_file('sha256', "$dir/index.json");
+            $manifest = (object)[
+                'schema'=>'jdv-pull-manifest/1', 'exhibit'=>'police-murders', 'pull_id'=>$id,
+                'counts'=>(object)['records'=>$count, 'weeks'=>count($entries), 'undated'=>0],
+                'coverage'=>(object)['start'=>$entries[count($entries)-1]->week_start, 'end'=>$entries[0]->week_end],
+                'diff'=>(object)[], 'photos'=>(object)['count'=>0, 'fetched'=>0, 'failed'=>0],
+                'files'=>(object)$files,
+            ];
+            file_put_contents("$dir/manifest.json", police_json($manifest));
+            police_approve_pull($id, $live, $pending, false, $noop);
+        };
+        $approveFixtures();
 
         record_result('Setup', true, 'Fixtures approved');
 
@@ -564,7 +600,7 @@ function run_query_checks(): int
         }
 
         // After approval, it should be returned
-        police_approve('2026-06-29', $live, $pending, [], false, $noop);
+        $approveFixtures();
         $endpointResult = query_endpoint($live, $params);
 
         if ($endpointResult['match_count'] > 0) {
