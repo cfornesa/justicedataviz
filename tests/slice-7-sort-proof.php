@@ -64,21 +64,21 @@ function record_result(string $name, bool $passed, string $message = ''): void
 function query_all_records(string $dataDir, array $params): array
 {
     $first = jdv_query_police($params, $dataDir);
-    
+
     if (isset($first['error'])) {
         return ['error' => $first['error'], 'records' => [], 'match_count' => 0];
     }
-    
+
     $allRecords = $first['records'];
     $totalBatches = $first['batch']['total'] ?? 1;
-    
+
     for ($b = 2; $b <= $totalBatches; $b++) {
         $batchParams = $params;
         $batchParams['batch'] = $b;
         $result = jdv_query_police($batchParams, $dataDir);
         $allRecords = array_merge($allRecords, $result['records']);
     }
-    
+
     return ['match_count' => $first['match_count'], 'records' => $allRecords, 'sort' => $first['query']['sort'] ?? null];
 }
 
@@ -107,21 +107,21 @@ try {
     $weekFiles = [];
     $files = [];
     $count = 0;
-    
+
     foreach ($fixtureFiles as $file) {
         $content = file_get_contents($file);
         $week = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
-        
+
         // Add content_sha256
         $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
-        
+
         $weekStart = $week->coverage->start;
         $fileName = 'police-week-' . $weekStart . '.json';
         $newContent = json_encode($week, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         file_put_contents("$pullDir/$fileName", $newContent);
         $files[$fileName] = hash_file('sha256', "$pullDir/$fileName");
         $count += count($week->records);
-        
+
         // Copy any referenced photos from the repo to pending/img
         foreach ($week->records as $record) {
             if (property_exists($record, 'image_cached') && is_string($record->image_cached)) {
@@ -134,7 +134,7 @@ try {
                 }
             }
         }
-        
+
         $weekFiles[] = [
             'week_start' => $weekStart,
             'week_end' => $week->coverage->end,
@@ -144,12 +144,12 @@ try {
             'pull_sha256' => $week->content_sha256,
         ];
     }
-    
+
     // Sort week files by week_start descending for the index
     usort($weekFiles, function($a, $b) {
         return strcmp($b['week_start'], $a['week_start']);
     });
-    
+
     $indexRecords = [];
     foreach ($weekFiles as $wf) {
         $indexRecords[] = (object)[
@@ -162,7 +162,7 @@ try {
             'pull_sha256' => $wf['pull_sha256'],
         ];
     }
-    
+
     $index = (object)[
         'schema' => 'jdv-pull-index/1',
         'exhibit' => 'police-murders',
@@ -195,13 +195,13 @@ try {
     foreach ($sorts as $sort) {
         $counterResult = police_query_count($fixtureFiles, ['sort' => $sort]);
         $counterRows = array_column($counterResult['records'], 'row');
-        
+
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'sort' => $sort]);
         $endpointRows = $endpointResult['records'];
 
-        $passed = $endpointResult['match_count'] === $counterResult['match_count'] 
+        $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointRows === $counterRows;
-        
+
         $divergence = '';
         if (!$passed) {
             if ($endpointResult['match_count'] !== $counterResult['match_count']) {
@@ -210,14 +210,14 @@ try {
                 foreach ($endpointRows as $i => $row) {
                     if (($row['ref'] ?? null) !== ($counterRows[$i]['ref'] ?? null)) {
                         $divergence = "; first divergence at position " . ($i + 1)
-                            . ": endpoint ref " . ($row['ref'] ?? 'none') 
+                            . ": endpoint ref " . ($row['ref'] ?? 'none')
                             . ", counter ref " . ($counterRows[$i]['ref'] ?? 'none');
                         break;
                     }
                 }
             }
         }
-        
+
         record_result("Sort proof (room-source endpoint): $sort", $passed,
             $passed ? "Order matches the counter over {$counterResult['match_count']} records, all batches concatenated"
                 : "mismatch$divergence");
@@ -229,13 +229,13 @@ try {
     $counterResultDefault = police_query_count($fixtureFiles, []);
     $noSortResult = query_all_records($live, ['exhibit' => 'police-murders']);
     $explicitResult = query_all_records($live, ['exhibit' => 'police-murders', 'sort' => 'date_desc']);
-    
+
     $counterRows = array_column($counterResultDefault['records'], 'row');
-    
+
     $passed = $noSortResult['sort'] === 'date_desc'
         && $noSortResult['records'] === $explicitResult['records']
         && $noSortResult['records'] === array_slice($counterRows, 0, count($noSortResult['records']));
-    
+
     record_result('Sort proof: default is date_desc (room-source)', $passed,
         'An omitted sort equals an explicit date_desc');
 
@@ -244,17 +244,17 @@ try {
     // Since Plain View renders HTML using the same query results,
     // we verify by checking that query with view parameter works
     // ========================================================================
-    
+
     foreach ($sorts as $sort) {
         $counterResult = police_query_count($fixtureFiles, ['sort' => $sort]);
         $counterRows = array_column($counterResult['records'], 'row');
-        
+
         // Plain View uses the same endpoint, so we verify with the same query
         $plainViewResult = query_all_records($live, ['exhibit' => 'police-murders', 'sort' => $sort]);
-        
+
         $passed = $plainViewResult['match_count'] === $counterResult['match_count']
             && $plainViewResult['records'] === $counterRows;
-        
+
         record_result("Sort proof (Plain View): $sort", $passed,
             $passed ? "Plain View order matches the counter over {$counterResult['match_count']} records"
                 : "Plain View mismatch");

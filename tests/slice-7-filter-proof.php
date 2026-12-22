@@ -56,21 +56,21 @@ function record_result(string $name, bool $passed, string $message = ''): void
 function query_all_records(string $dataDir, array $params): array
 {
     $first = jdv_query_police($params, $dataDir);
-    
+
     if (isset($first['error'])) {
         return ['error' => $first['error'], 'records' => [], 'match_count' => 0];
     }
-    
+
     $allRecords = $first['records'];
     $totalBatches = $first['batch']['total'] ?? 1;
-    
+
     for ($b = 2; $b <= $totalBatches; $b++) {
         $batchParams = $params;
         $batchParams['batch'] = $b;
         $result = jdv_query_police($batchParams, $dataDir);
         $allRecords = array_merge($allRecords, $result['records']);
     }
-    
+
     return ['match_count' => $first['match_count'], 'records' => $allRecords, 'period_count' => $first['period_count'] ?? 0];
 }
 
@@ -99,17 +99,17 @@ $count = 0;
 foreach ($fixtureFiles as $file) {
     $content = file_get_contents($file);
     $week = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
-    
+
     // Add content_sha256
     $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
-    
+
     $weekStart = $week->coverage->start;
     $fileName = 'police-week-' . $weekStart . '.json';
     $newContent = json_encode($week, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
     file_put_contents("$pullDir/$fileName", $newContent);
     $files[$fileName] = hash_file('sha256', "$pullDir/$fileName");
     $count += count($week->records);
-    
+
     // Copy any referenced photos from the repo to pending/img
     foreach ($week->records as $record) {
         if (property_exists($record, 'image_cached') && is_string($record->image_cached)) {
@@ -122,7 +122,7 @@ foreach ($fixtureFiles as $file) {
             }
         }
     }
-    
+
     $weekFiles[] = [
         'week_start' => $weekStart,
         'week_end' => $week->coverage->end,
@@ -189,10 +189,10 @@ try {
     foreach ($raceFilters as $race) {
         $counterResult = police_query_count($fixtureFiles, ['race' => [$race]]);
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => [$race]]);
-        
+
         $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-        
+
         record_result("Filter proof: race=$race", $passed,
             $passed ? "{$counterResult['match_count']} records match"
                 : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -203,10 +203,10 @@ try {
     foreach ($genderFilters as $gender) {
         $counterResult = police_query_count($fixtureFiles, ['gender' => [$gender]]);
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'gender' => [$gender]]);
-        
+
         $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-        
+
         record_result("Filter proof: gender=$gender", $passed,
             $passed ? "{$counterResult['match_count']} records match"
                 : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -217,10 +217,10 @@ try {
     foreach ($stateFilters as $state) {
         $counterResult = police_query_count($fixtureFiles, ['state' => [$state]]);
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'state' => [$state]]);
-        
+
         $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-        
+
         record_result("Filter proof: state=$state", $passed,
             $passed ? "{$counterResult['match_count']} records match"
                 : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -235,10 +235,10 @@ try {
     foreach ($ageRanges as $range) {
         $counterResult = police_query_count($fixtureFiles, ['age_min' => $range['min'], 'age_max' => $range['max']]);
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'age_min' => $range['min'], 'age_max' => $range['max']]);
-        
+
         $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-        
+
         record_result("Filter proof: age range {$range['name']}", $passed,
             $passed ? "{$counterResult['match_count']} records match"
                 : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -252,11 +252,11 @@ try {
     foreach ($dateRanges as $range) {
         $counterResult = police_query_count($fixtureFiles, ['from' => $range['from'], 'to' => $range['to']]);
         $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'from' => $range['from'], 'to' => $range['to']]);
-        
+
         $passed = $endpointResult['match_count'] === $counterResult['match_count']
             && $endpointResult['period_count'] === $counterResult['period_count']
             && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-        
+
         record_result("Filter proof: date range {$range['name']}", $passed,
             $passed ? "{$counterResult['match_count']} records match"
                 : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -269,10 +269,10 @@ try {
     // Multiple races
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Black', 'White']]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Black', 'White']]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race OR (Black, White)", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -280,10 +280,10 @@ try {
     // Multiple states
     $counterResult = police_query_count($fixtureFiles, ['state' => ['CA', 'TX']]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'state' => ['CA', 'TX']]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: state OR (CA, TX)", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -295,10 +295,10 @@ try {
     // Race AND gender
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Black'], 'gender' => ['Male']]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Black'], 'gender' => ['Male']]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race=Black AND gender=Male", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -306,10 +306,10 @@ try {
     // Race AND state
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Black'], 'state' => ['TX']]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Black'], 'state' => ['TX']]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race=Black AND state=TX", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -317,10 +317,10 @@ try {
     // Race AND age range
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Black'], 'age_min' => 30, 'age_max' => 40]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Black'], 'age_min' => 30, 'age_max' => 40]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race=Black AND age 30-40", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -328,10 +328,10 @@ try {
     // Complex combined: race AND gender AND state AND age range
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Black'], 'gender' => ['Male'], 'state' => ['TX'], 'age_min' => 30, 'age_max' => 40]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Black'], 'gender' => ['Male'], 'state' => ['TX'], 'age_min' => 30, 'age_max' => 40]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race=Black AND gender=Male AND state=TX AND age 30-40", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -343,10 +343,10 @@ try {
     // Age range with non-numeric ages (Unknown, 40s) - they should NOT match
     $counterResult = police_query_count($fixtureFiles, ['age_min' => 10, 'age_max' => 99]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'age_min' => 10, 'age_max' => 99]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: age range excludes Unknown and 40s", $passed,
         $passed ? "{$counterResult['match_count']} records match, non-numeric excluded"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");
@@ -354,10 +354,10 @@ try {
     // Filter on a field with withheld/missing values
     $counterResult = police_query_count($fixtureFiles, ['race' => ['Unknown race']]);
     $endpointResult = query_all_records($live, ['exhibit' => 'police-murders', 'race' => ['Unknown race']]);
-    
+
     $passed = $endpointResult['match_count'] === $counterResult['match_count']
         && $endpointResult['records'] === array_column($counterResult['records'], 'row');
-    
+
     record_result("Filter proof: race='Unknown race'", $passed,
         $passed ? "{$counterResult['match_count']} records match"
             : "count: endpoint={$endpointResult['match_count']}, counter={$counterResult['match_count']}");

@@ -44,21 +44,21 @@ function record_result(string $name, bool $passed, string $message = ''): void
 function query_all_records(string $dataDir, array $params): array
 {
     $first = jdv_query_police($params, $dataDir);
-    
+
     if (isset($first['error'])) {
         return ['error' => $first['error'], 'records' => [], 'match_count' => 0];
     }
-    
+
     $allRecords = $first['records'];
     $totalBatches = $first['batch']['total'] ?? 1;
-    
+
     for ($b = 2; $b <= $totalBatches; $b++) {
         $batchParams = $params;
         $batchParams['batch'] = $b;
         $result = jdv_query_police($batchParams, $dataDir);
         $allRecords = array_merge($allRecords, $result['records']);
     }
-    
+
     return ['match_count' => $first['match_count'], 'records' => $allRecords];
 }
 
@@ -99,21 +99,21 @@ try {
     $files = [];
     $count = 0;
     $allRecordsForWithhold = [];
-    
+
     foreach ($fixtureFiles as $file) {
         $content = file_get_contents($file);
         $week = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
-        
+
         // Add content_sha256
         $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
-        
+
         $weekStart = $week->coverage->start;
         $fileName = 'police-week-' . $weekStart . '.json';
         $newContent = json_encode($week, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         file_put_contents("$pullDir/$fileName", $newContent);
         $files[$fileName] = hash_file('sha256', "$pullDir/$fileName");
         $count += count($week->records);
-        
+
         // Copy any referenced photos from the repo to pending/img
         foreach ($week->records as $record) {
             if (property_exists($record, 'image_cached') && is_string($record->image_cached)) {
@@ -136,7 +136,7 @@ try {
                 ];
             }
         }
-        
+
         $weekFiles[] = [
             'week_start' => $weekStart,
             'week_end' => $week->coverage->end,
@@ -146,12 +146,12 @@ try {
             'pull_sha256' => $week->content_sha256,
         ];
     }
-    
+
     // Sort week files by week_start descending for the index
     usort($weekFiles, function($a, $b) {
         return strcmp($b['week_start'], $a['week_start']);
     });
-    
+
     $indexRecords = [];
     foreach ($weekFiles as $wf) {
         $indexRecords[] = (object)[
@@ -164,7 +164,7 @@ try {
             'pull_sha256' => $wf['pull_sha256'],
         ];
     }
-    
+
     $index = (object)[
         'schema' => 'jdv-pull-index/1',
         'exhibit' => 'police-murders',
@@ -194,7 +194,7 @@ try {
     $initialResult = query_all_records($live, ['exhibit' => 'police-murders']);
     $initialCount = $initialResult['match_count'];
     $initialRecords = $initialResult['records'];
-    
+
     record_result("Approval proof: initial build approved", $initialCount > 0,
         "Initial build has $initialCount records");
 
@@ -205,7 +205,7 @@ try {
     // Select a few records to withhold
     $withholdKeys = [];
     $withholdNames = [];
-    
+
     // Find some records from the fixtures to withhold
     $withholdCandidates = [];
     foreach ($allRecordsForWithhold as $r) {
@@ -216,21 +216,21 @@ try {
         ];
         if (count($withholdCandidates) >= 3) break;
     }
-    
+
     if (count($withholdCandidates) < 3) {
         throw new RuntimeException('Not enough records to withhold');
     }
-    
+
     // Withhold the first 3 records
     $withholds = array_slice($withholdCandidates, 0, 3);
     foreach ($withholds as $w) {
         $withholdKeys[] = $w->key;
         $withholdNames[] = $w->label;
     }
-    
+
     // Apply withholds
     $withholdResult = police_withhold_apply($live, $pending, $withholds, [], false, $noop);
-    
+
     record_result("Approval proof: withholds applied", $withholdResult === 'Withholds applied; database updated',
         "Withhold message: $withholdResult");
 
@@ -238,7 +238,7 @@ try {
     $afterWithholdResult = query_all_records($live, ['exhibit' => 'police-murders']);
     $afterWithholdCount = $afterWithholdResult['match_count'];
     $afterWithholdRecords = $afterWithholdResult['records'];
-    
+
     // Check that withheld records are not in the results
     $withheldFound = [];
     foreach ($afterWithholdRecords as $record) {
@@ -253,10 +253,10 @@ try {
             $withheldFound[] = $record['name'];
         }
     }
-    
+
     $passed = $afterWithholdCount === $initialCount - count($withholdKeys)
         && count($withheldFound) === 0;
-    
+
     record_result("Approval proof: withheld records not in query results", $passed,
         $passed ? "$afterWithholdCount records (expected " . ($initialCount - count($withholdKeys)) . "), no withheld records found"
             : "Count: $afterWithholdCount (expected " . ($initialCount - count($withholdKeys)) . "), withheld found: " . implode(', ', $withheldFound));
@@ -268,12 +268,12 @@ try {
     // Read the withhold list and verify it has the withheld entries
     $withholdList = police_withholds_read($pending);
     $withholdEntries = police_withholds_entries($withholdList);
-    
+
     $withholdKeysInList = [];
     foreach ($withholdEntries as $entry) {
         $withholdKeysInList[] = $entry->key;
     }
-    
+
     $passed = count($withholdEntries) >= count($withholdKeys);
     foreach ($withholdKeys as $key) {
         if (!in_array($key, $withholdKeysInList)) {
@@ -281,7 +281,7 @@ try {
             break;
         }
     }
-    
+
     record_result("Approval proof: withhold list persists", $passed,
         $passed ? "Withhold list has " . count($withholdEntries) . " entries including all withheld keys"
             : "Withhold list missing some keys");
@@ -293,7 +293,7 @@ try {
 
     $verifyResult = query_all_records($live, ['exhibit' => 'police-murders']);
     $verifyRecords = $verifyResult['records'];
-    
+
     $withheldFoundVerify = [];
     foreach ($verifyRecords as $record) {
         $key = police_record_key((object)[
@@ -307,10 +307,10 @@ try {
             $withheldFoundVerify[] = $record['name'];
         }
     }
-    
+
     $passed = $verifyResult['match_count'] === $afterWithholdCount
         && count($withheldFoundVerify) === 0;
-    
+
     record_result("Approval proof: withheld records remain absent", $passed,
         $passed ? "Verify query returns $verifyResult[match_count] records, no withheld records found"
             : "Verify found withheld records: " . implode(', ', $withheldFoundVerify));

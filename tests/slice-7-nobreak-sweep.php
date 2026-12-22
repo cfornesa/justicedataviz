@@ -146,7 +146,7 @@ try {
     foreach ($routes as $route) {
         $result = render_route('', $route['path']);
         $passed = $result['status'] === 0;
-        
+
         if ($passed && !empty($route['expect'])) {
             $output = $result['output'];
             foreach ($route['expect'] as $expected) {
@@ -156,7 +156,7 @@ try {
                 }
             }
         }
-        
+
         record_result("Route proof: {$route['name']}", $passed,
             $passed ? "Route returns content"
                 : "Route failed or missing expected content");
@@ -168,7 +168,7 @@ try {
 
     $result = render_route('view=plain', '/police-murders');
     $passed = $result['status'] === 0 && str_contains($result['output'], 'Plain View');
-    
+
     record_result("Route proof: Plain View /police-murders?view=plain", $passed,
         $passed ? "Plain View returns content"
             : "Plain View failed");
@@ -179,7 +179,7 @@ try {
 
     $result = render_route('', '/police-murders/embed');
     $passed = $result['status'] === 0;
-    
+
     record_result("Route proof: Embed /police-murders/embed", $passed,
         $passed ? "Embed route returns content"
             : "Embed route failed");
@@ -196,7 +196,7 @@ try {
         $content = file_get_contents($queryPhpPath);
         $passed = str_starts_with(trim($content), '<?php');
     }
-    
+
     record_result("Route proof: Query endpoint /api/query.php exists", $passed,
         $passed ? "Query endpoint file exists and is valid PHP"
             : "Query endpoint file missing or invalid");
@@ -220,7 +220,7 @@ try {
         // Admin routes when signed out should either redirect (status might vary) or return an error page
         // We just check that they don't crash (status 0 means no fatal error)
         $passed = $result['status'] === 0 || $result['status'] === 1;
-        
+
         record_result("Admin signed out: $path", $passed,
             $passed ? "Admin route handles signed out state"
                 : "Admin route crashed");
@@ -239,19 +239,19 @@ try {
     foreach ($cronScripts as $script) {
         $path = "$root/scripts/$script";
         $passed = is_file($path);
-        
+
         if ($passed) {
             // Verify it's valid PHP
             $content = file_get_contents($path);
             $passed = str_starts_with(trim($content), '<?php');
         }
-        
+
         $name = str_replace(['cron_', '.php'], ['', ''], $script);
         record_result("Cron declaration: $name", $passed,
             $passed ? "Cron script exists and is valid PHP"
                 : "Cron script missing or invalid");
     }
-    
+
     // Also verify the cron expectations mentioned in the codebase
     $cronExpectations = [
         'Police refresh: every 15 minutes (*/15 * * * *)',
@@ -263,7 +263,7 @@ try {
         'Gaza named list: weekly on Tuesday at 06:00 UTC (0 6 * * 2)',
         'Incarceration landscape: weekly on Wednesday at 06:00 UTC (0 6 * * 3)',
     ];
-    
+
     foreach ($cronExpectations as $expectation) {
         record_result("Cron expectation: $expectation", true,
             'Cron schedule documented');

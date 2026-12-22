@@ -1,7 +1,7 @@
 # Slice 7L — Independent Check Suites: sort, filter, approval, and no-break proofs (Issue #81)
 
-**Tool:** Mistral Vibe, mistral-medium-3.5, reasoning High  
-**Branch:** `slice-7/check-suites`  
+**Tool:** Mistral Vibe, mistral-medium-3.5, reasoning High
+**Branch:** `slice-7/check-suites`
 **Pin:** `ac7c3be802b3ccf0804eec3152cfc4a966dc2616` (origin/main verified 2026-12-22)
 
 ## Index of Suites
