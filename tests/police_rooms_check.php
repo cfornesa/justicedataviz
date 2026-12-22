@@ -168,7 +168,12 @@ async function run(search, expected, message) {
     approved_weeks:weeks, approved_months:[...new Set(weeks.map(w => w.slice(0,7)))],
     facets:{race:[{value:'Unknown race',count:2}],gender:[],state:[]}, store_version:'abc'};
   const location = {search, origin:'https://fixture.test', href:'https://fixture.test/police-murders' + search};
-  const context = {document, window:{location,history:{replaceState(){}}}, URL, URLSearchParams,
+  const windowListeners = new Map();
+  const context = {document, window:{location,history:{replaceState(){}},
+    addEventListener(type, listener) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(listener);
+    }}, URL, URLSearchParams,
     fetch:async path => {
       const url = new URL(path, location.origin);
       calls.push(url);
