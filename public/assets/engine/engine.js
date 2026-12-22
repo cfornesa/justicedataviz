@@ -110,7 +110,7 @@ function injectStyles() {
   }
 }
 
-function createShell(root) {
+function createShell(root, { lens = true } = {}) {
   const shell = document.createElement('div');
   shell.className = 'jdv-engine';
 
@@ -123,7 +123,7 @@ function createShell(root) {
   lensMount.className = 'jdv-lens';
   const wallMount = document.createElement('div');
   wallMount.className = 'jdv-wall-mount';
-  hud.append(lensMount, wallMount);
+  hud.append(...(lens ? [lensMount] : []), wallMount);
 
   const loading = document.createElement('p');
   loading.className = 'jdv-loading';
@@ -195,8 +195,10 @@ export async function mountExhibit(rootEl, options) {
     dataPath: text(options.exhibit.dataPath),
     embed: Boolean(options.exhibit.embed),
   };
+  const source = options.source;
+  const headerPagination = source?.pagination === 'header';
   injectStyles();
-  const ui = createShell(rootEl);
+  const ui = createShell(rootEl, { lens: !source });
   configurePlainLinks(rootEl, exhibit);
 
   let activeRecords = [];
@@ -210,7 +212,6 @@ export async function mountExhibit(rootEl, options) {
   let actionControls = null;
   let selectedFrame = null;
   let roomFailure = '';
-  const source = options.source;
   let queryState = null;
   let result = null;
   let request = null;
@@ -229,31 +230,35 @@ export async function mountExhibit(rootEl, options) {
 
   let surface = null;
 
-  const batchNav = document.createElement('nav');
-  batchNav.className = 'jdv-batch-nav';
-  batchNav.setAttribute('aria-label', 'Record batches');
-  batchNav.hidden = !source;
-  const previous = createPill({ label: 'Previous 20 records' });
-  const next = createPill({ label: 'Next 20 records' });
-  const position = createPill({ label: '', staticText: true });
-  position.setAttribute('aria-live', 'polite');
-  position.setAttribute('aria-atomic', 'true');
-  batchNav.append(previous, position, next);
-  ui.hud.appendChild(batchNav);
-  previous.disabled = next.disabled = true;
-  function moveBatch(direction) {
-    if (!result?.batch) return;
-    const number = result.batch.number + direction;
-    if (number >= 1 && number <= result.batch.total) {
-      api.setQuery({ ...queryState, batch: number });
+  let previous = null;
+  let next = null;
+  let position = null;
+  if (!headerPagination) {
+    const batchNav = document.createElement('nav');
+    batchNav.className = 'jdv-batch-nav';
+    batchNav.setAttribute('aria-label', 'Record batches');
+    previous = createPill({ label: 'Previous 20 records' });
+    next = createPill({ label: 'Next 20 records' });
+    position = createPill({ label: '', staticText: true });
+    position.setAttribute('aria-live', 'polite');
+    position.setAttribute('aria-atomic', 'true');
+    batchNav.append(previous, position, next);
+    ui.hud.appendChild(batchNav);
+    previous.disabled = next.disabled = true;
+    function moveBatch(direction) {
+      if (!result?.batch) return;
+      const number = result.batch.number + direction;
+      if (number >= 1 && number <= result.batch.total) {
+        api.setQuery({ ...queryState, batch: number });
+      }
     }
+    previous.addEventListener('click', () => moveBatch(-1));
+    next.addEventListener('click', () => moveBatch(1));
   }
-  previous.addEventListener('click', () => moveBatch(-1));
-  next.addEventListener('click', () => moveBatch(1));
   let dataFailure = '';
 
   const wall = createCountWall(ui.wallMount);
-  const lens = createLens(ui.lensMount, {
+  const lens = source ? null : createLens(ui.lensMount, {
     onChange(id) {
       if (currentWindow?.id === id) api.setWindow(currentWindow);
     },
@@ -444,13 +449,15 @@ export async function mountExhibit(rootEl, options) {
         selectedFrame = currentWindowRecords.length ? 0 : null;
         noDateCount = 0;
         allTimeTotal = Number.isInteger(loaded.totals?.all_time) ? loaded.totals.all_time : null;
-        lens.setWindow(currentWindow);
+        lens?.setWindow(currentWindow);
         wall.updateSource(loaded, state);
         actionControls?.setQuery(loaded, currentWindow, state);
         const batch = loaded.batch;
-        previous.disabled = !batch || batch.number <= 1;
-        next.disabled = !batch || batch.number >= batch.total;
-        position.textContent = batch && batch.total > 0 ? `Batch ${batch.number} of ${batch.total}` : '';
+        if (previous) previous.disabled = !batch || batch.number <= 1;
+        if (next) next.disabled = !batch || batch.number >= batch.total;
+        if (position) {
+          position.textContent = batch && batch.total > 0 ? `Batch ${batch.number} of ${batch.total}` : '';
+        }
         if (roomFailure) showFallback(roomFailure);
         else if (!currentWindowRecords.length) showFallback(text(loaded.notice) || 'No matching records.');
         else if (!room) showFallback('The 3D room is unavailable. Showing the record list.');
@@ -547,7 +554,7 @@ export async function mountExhibit(rootEl, options) {
     input: options.controls,
     hooks: {
       canvas: room?.canvas ?? null,
-      hasRoom: () => Boolean(room),
+      hasRoom: () => Boolean(room) && currentWindowRecords.length > 0,
       getWindow: () => currentWindow,
       capture: () => room
         ? room.capture()
@@ -568,7 +575,13 @@ export async function mountExhibit(rootEl, options) {
   }
 
   if (source) {
-    await api.setQuery(source.initialState);
+    if (source.initialState != null) {
+      await api.setQuery(source.initialState);
+    } else {
+      ui.loading.hidden = true;
+      rootEl.dataset.windowId = '';
+      rootEl.dataset.objectCount = '0';
+    }
   } else if (windows.length > 0) {
     api.setWindow(windows[0]);
   } else {

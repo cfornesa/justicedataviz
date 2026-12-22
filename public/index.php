@@ -580,7 +580,7 @@ function jdv_police_plain(array $exhibit): string
     $html = $error . $form . '<p>Showing records ' . $batch['first'] . ' to ' . $batch['last'] . ' of ' . $result['match_count'] . ' matches</p>';
     $period = $result['period'];
     if (!$period['complete']) {
-        $html .= '<p>Includes ' . count($period['approved_weeks']) . ' of ' . count($period['weeks_in_period']) . ' weeks in this period; weeks not yet approved are not shown.</p>';
+        $html .= '<p>Includes ' . $period['approved_weeks'] . ' of ' . $period['weeks_in_period'] . ' weeks in this period; weeks not yet approved are not shown.</p>';
     }
     foreach ($period['excluded_weeks'] as $week) {
         $html .= '<p>Excluded week: ' . jdv_escape((string)$week['week']) . ' · ' . jdv_escape($week['reason']) . '</p>';

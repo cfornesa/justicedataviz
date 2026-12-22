@@ -15,12 +15,13 @@ export function createCountWall(container) {
   return {
     updateSource(data, state) {
       const totals = data.totals || {};
-      windowLine.hidden = !Number.isInteger(data.period_count ?? totals.period_count);
-      const period = data.period_count ?? totals.period_count;
+      const period = data.period_count;
+      windowLine.hidden = !Number.isInteger(period);
       windowLine.textContent = windowLine.hidden ? '' : `This period: ${period}`;
-      const filtered = Boolean(data.filtered ?? ((data.query || state) && Object.entries(data.query || state).some(([key, value]) =>
-        ['race', 'gender', 'state', 'age_min', 'age_max'].includes(key)
-        && (Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== ''))));
+      const query = data.query || state || {};
+      const filtered = ['race', 'gender', 'state'].some((key) => Array.isArray(query[key]) && query[key].length > 0)
+        || (query.age_min !== null && query.age_min !== undefined && query.age_min !== '')
+        || (query.age_max !== null && query.age_max !== undefined && query.age_max !== '');
       const lines = [];
       if (!filtered) {
         if (Number.isInteger(totals.approved_records)) lines.push(`All approved: ${totals.approved_records}`);
@@ -28,13 +29,8 @@ export function createCountWall(container) {
           const details = [totals.all_time_basis, totals.all_time_through].filter(Boolean).join(', ');
           lines.push(`Source all time: ${totals.all_time}${details ? ` (${details})` : ''}`);
         }
-      } else if (Number.isInteger(data.matchCount ?? data.match_count)) {
-        let line = `Matches: ${data.matchCount ?? data.match_count}`;
-        const b = data.batch;
-        if (b && [b.number, b.total, b.first, b.last].every(Number.isInteger)) {
-          line += ` · batch ${b.number} of ${b.total} (records ${b.first} to ${b.last})`;
-        }
-        lines.push(line);
+      } else if (Number.isInteger(data.match_count) && Number.isInteger(totals.approved_records)) {
+        lines.push(`${data.match_count} matches of ${totals.approved_records} approved records`);
       }
       allTimeLine.textContent = lines.join(' · ');
       allTimeLine.hidden = !lines.length;

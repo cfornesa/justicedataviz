@@ -1,25 +1,65 @@
-<section class="pm-panel" aria-label="Filter records">
-  <form id="pm-filters">
-    <label>Period <select id="pm-period"></select></label>
-    <div id="pm-custom" hidden>
-      <label>From <input id="pm-from" type="date"></label>
-      <label>To <input id="pm-to" type="date"></label>
+<section class="pm-header" aria-label="Filter and sort records">
+  <div class="pm-bar">
+    <button type="button" class="pm-toggle" data-pm-toggle aria-expanded="true">
+      <span class="pm-toggle-text">Filter and sort</span>
+      <span class="pm-toggle-mark" aria-hidden="true"></span>
+    </button>
+    <p class="pm-match" data-pm-match role="status" aria-live="polite"></p>
+    <p class="pm-plainview"><a data-jdv-plain-link href="/police-murders?view=plain">Plain view</a></p>
+  </div>
+  <p class="pm-range" data-pm-range></p>
+  <div class="pm-body" data-pm-body>
+    <nav class="pm-batchnav" aria-label="Record batches" data-pm-batchnav hidden>
+      <button type="button" class="pm-batch-step" data-pm-prev>Previous 20 records</button>
+      <span class="pm-batch-label" data-pm-batch role="status" aria-live="polite"></span>
+      <button type="button" class="pm-batch-step" data-pm-next>Next 20 records</button>
+    </nav>
+    <button type="button" class="pm-show" data-pm-show hidden>Show records</button>
+    <div class="pm-controls" data-pm-controls>
+      <fieldset class="pm-timeline">
+        <legend>Timeline</legend>
+        <div class="pm-slider" data-pm-slider></div>
+        <div class="pm-dates">
+          <label>Start date <input type="date" data-pm-from></label>
+          <label>End date <input type="date" data-pm-to></label>
+        </div>
+      </fieldset>
+      <fieldset class="pm-statefield">
+        <legend>State <span class="pm-scope" data-pm-state-scope></span></legend>
+        <button type="button" class="pm-state-toggle" data-pm-state-toggle aria-expanded="false">State</button>
+        <div class="pm-state-list" data-pm-state-list role="group" aria-label="States" hidden></div>
+      </fieldset>
+      <fieldset class="pm-facets">
+        <legend>Race <span class="pm-scope" data-pm-race-scope></span></legend>
+        <div class="pm-switches" data-pm-race></div>
+      </fieldset>
+      <fieldset class="pm-facets">
+        <legend>Gender <span class="pm-scope" data-pm-gender-scope></span></legend>
+        <div class="pm-switches" data-pm-gender></div>
+      </fieldset>
+      <fieldset class="pm-age">
+        <legend>Age</legend>
+        <div class="pm-dates">
+          <label>From <input type="number" min="0" max="120" data-pm-age-min></label>
+          <label>To <input type="number" min="0" max="120" data-pm-age-max></label>
+        </div>
+        <p class="pm-hint">Records with no recorded age are hidden while an age is set.</p>
+      </fieldset>
+      <fieldset class="pm-sortfield">
+        <legend>Sort</legend>
+        <select data-pm-sort>
+          <option value="date_desc">Newest</option>
+          <option value="date_asc">Oldest</option>
+          <option value="name_asc">Name A to Z</option>
+          <option value="name_desc">Name Z to A</option>
+          <option value="age_asc">Youngest</option>
+          <option value="age_desc">Oldest age</option>
+        </select>
+      </fieldset>
+      <p class="pm-rules">A record is shown only if it matches every group you fill in. Inside a group, it can match any switch you turn on.</p>
+      <button type="button" class="pm-reset" data-pm-reset>Reset</button>
     </div>
-    <fieldset><legend>Race</legend><div id="pm-race"></div></fieldset>
-    <fieldset><legend>Gender</legend><div id="pm-gender"></div></fieldset>
-    <details><summary>State</summary><fieldset><legend>States</legend><div id="pm-state"></div></fieldset></details>
-    <fieldset><legend>Age</legend>
-      <label>From <input id="pm-age-min" type="number" min="0" max="120"></label>
-      <label>To <input id="pm-age-max" type="number" min="0" max="120"></label>
-      <p>Records with no recorded age are hidden while an age is set.</p>
-    </fieldset>
-    <p>A record is shown only if it matches every group you fill in. Inside a group, it can match any box you tick.</p>
-    <button type="submit">Show matching records</button>
-    <button id="pm-clear" type="button">Clear filters</button>
-  </form>
-  <p id="pm-room-state" role="status"></p>
-  <details class="pm-room-menu"><summary>Approved rooms</summary><div id="pm-room-list"></div></details>
-  <p id="pm-notice" role="status"></p>
-  <p class="pm-plain-view"><a data-jdv-plain-link href="/police-murders?view=plain">Plain view</a></p>
+  </div>
+  <p class="pm-notice" data-pm-notice role="status"></p>
 </section>
 <noscript><div class="pm-noscript"><p>The interactive memorial room needs JavaScript.</p><a href="/police-murders?view=plain">Plain view</a></div></noscript>
