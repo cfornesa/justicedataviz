@@ -203,7 +203,7 @@ try {
 
     foreach ([
         '4f7aedff3812e4960a710c9d434e1e2d8bc06bec' => ['scripts/pull_gaza.php','scripts/pull_media.php','lib/pipeline.php'],
-        'b38c4bd489ff0ad06a0892d2410492d46a72dc11' => ['scripts/cron_refresh_police.php','scripts/build_police_data.php'],
+        'bccf9007c73b808db0916954858fb75fd5893795' => ['scripts/cron_refresh_police.php','scripts/build_police_data.php'],
     ] as $pin => $files) {
         $proc = proc_open(['git','diff',$pin,'--',...$files],
             [1=>['pipe','w'],2=>['redirect',1]], $pipes, $root);
