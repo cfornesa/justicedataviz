@@ -72,7 +72,18 @@
 
 .pm-body { margin-top: 0.45rem; }
 
-.pm-header[data-collapsed] .pm-body { display: none; }
+/* Collapsed, the header hides only the filter and sort controls: the batch
+   row, the Show gate, the match line, and the range line stay visible. */
+.pm-header[data-collapsed] .pm-controls { display: none; }
+
+.pm-header[data-collapsed] .pm-body { margin-top: 0; }
+
+/* The viewer holds at least 70% of the viewport height (72dvh measured against
+   the dynamic viewport), with the header collapsed or expanded, and never
+   shorter than 29rem so the phone control layout always has its room. */
+.pm-header ~ .jdv-engine {
+  min-height: max(72dvh, 29rem);
+}
 
 .pm-batchnav {
   display: flex;
