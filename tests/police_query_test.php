@@ -1,15 +1,18 @@
 <?php
 /**
- * Slice 5C — Query checks, fixtures, and hand-count proof (Issue #43)
+ * Slice 7D — Query layer checks: sort allowlist, full-range default, slim response,
+ * display labels (Issue #73); carried forward from Slice 5C (Issue #43)
  *
- * CLI test suite for Police query endpoint.
+ * CLI test suite for the Police query layer.
  *
- * Builds a temp live directory by running fixtures through the real police_approve,
- * so the store holds only gate-passed bytes, then queries through the #41 core
- * and the #42 endpoint code.
+ * Builds a temp live directory by running fixtures (planted plus constructed rows
+ * with ties, missing ages, and missing and withheld names) through the real pull
+ * approval gate, so the store holds only gate-passed bytes, then queries through
+ * the lib adapter.
  *
- * The suite compares the endpoint's counts and batches to the independent counter
- * (police_query_count.php) which reads fixture JSON directly.
+ * The suite compares the endpoint's counts, batches, sort orders, and labels to
+ * the independent counter (police_query_count.php) which reads fixture JSON
+ * directly with its own rules.
  *
  * Usage: php tests/police_query_test.php
  *
@@ -82,7 +85,7 @@ function query_endpoint(string $dataDir, array $params): array
     $parsed = jdv_police_params($params);
     if (isset($parsed['error'])) {
         // Return an error result like the endpoint does
-        return ['schema' => 'jdv-query/1', 'error' => ['code' => $parsed['error'], 'field' => $parsed['field'] ?? null]];
+        return ['schema' => 'jdv-query/2', 'error' => ['code' => $parsed['error'], 'field' => $parsed['field'] ?? null]];
     }
 
     // Use the parsed params for the query
@@ -162,6 +165,107 @@ function run_query_checks(): int
                 json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         }
 
+        // Constructed fixture weeks for the 7D checks: ties, missing ages, missing
+        // and withheld names, and a realistic-URL 20-record batch for the size check.
+        // Built in code here (a named file) so the planted fixture files stay untouched.
+        require_once __DIR__ . '/../scripts/build_police_data.php';
+        $buildWeek = static function (string $start, string $updatedAt, string $maxDate, array $records): object {
+            usort($records, static fn($a, $b) => strcmp($b['date'], $a['date']) ?: strcmp($a['name'], $b['name']));
+            $list = [];
+            foreach ($records as $r) {
+                $list[] = (object)($r + [
+                    'name'=>'', 'age'=>'', 'race'=>'Unknown race', 'gender'=>'Unknown',
+                    'image_url'=>'', 'date'=>'', 'city'=>'', 'state'=>'', 'officers'=>'', 'article_url'=>'',
+                ]);
+            }
+            $end = (new DateTimeImmutable($start))->modify('+6 days')->format('Y-m-d');
+            $week = (object)[
+                'source'=>(object)['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/',
+                    'release'=>null, 'route'=>'xlsx', 'max_incident_date'=>$maxDate],
+                'credit'=>'Data: Mapping Police Violence',
+                'coverage'=>(object)['start'=>$start, 'end'=>$end],
+                'totals'=>(object)['window'=>count($list), 'all_time'=>null, 'all_time_since'=>'2013-01-01',
+                    'all_time_through'=>$maxDate, 'all_time_basis'=>'Synthetic query fixture'],
+                'schema'=>'jdv-data/1', 'exhibit'=>'police-murders', 'layer'=>'weekly_window',
+                'updated'=>substr($updatedAt, 0, 10), 'updated_at'=>$updatedAt,
+                'records'=>$list,
+            ];
+            $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
+            return $week;
+        };
+        $writeWeek = static function (object $week, string $fixturePath, string $pendingDir): void {
+            $json = json_encode($week, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            file_put_contents($fixturePath, $json);
+            file_put_contents($pendingDir . '/police-week-' . $week->coverage->start . '.json', $json);
+        };
+        $base = 'https://www.kvue.com/article/news/local/officer-involved-shooting-in-southeast-austin/269-';
+        $media = 'https://media.kvue.com/assets/CCT/Images/';
+        $photos = ['5508f38fc0baf53fa78c8e6c0578ff9d6a98c9fc.jpg',
+            '9212dc88bf5bbd089ce2c4072badb5f9ff6e670a.jpg', 'c844c8ea3f433feeb82c43461a64ae9ccb026501.jpg'];
+        $sortWeekRecords = [
+            ['name'=>'Ann Smith', 'age'=>'30', 'race'=>'White', 'gender'=>'Female', 'date'=>'2026-08-30', 'city'=>'Sort City', 'state'=>'CA'],
+            ['name'=>'ann smith', 'age'=>'55', 'race'=>'Black', 'gender'=>'Male', 'date'=>'2026-08-30', 'city'=>'Sort City', 'state'=>'GA'],
+            ['name'=>'Name withheld by police', 'age'=>'40', 'race'=>'Unknown race', 'gender'=>'Male', 'date'=>'2026-08-30', 'city'=>'Sort City', 'state'=>'TX'],
+            ['name'=>'', 'age'=>'22', 'race'=>'Hispanic', 'gender'=>'Male', 'date'=>'2026-08-30', 'city'=>'Sort City', 'state'=>'NM'],
+            ['name'=>'Zed Alpha', 'age'=>'', 'race'=>'White', 'gender'=>'Female', 'date'=>'2026-08-30', 'city'=>'Sort City', 'state'=>'OR'],
+            ['name'=>'Bob Case', 'age'=>'40', 'race'=>'Black', 'gender'=>'Male', 'date'=>'2026-08-29', 'city'=>'Sort City', 'state'=>'IL'],
+            ['name'=>'Name withheld by police', 'age'=>'', 'race'=>'White', 'gender'=>'Female', 'date'=>'2026-08-29', 'city'=>'Sort City', 'state'=>'OH'],
+            ['name'=>'Cara Dee', 'age'=>'7', 'race'=>'Asian', 'gender'=>'Female', 'date'=>'2026-08-29', 'city'=>'Sort City', 'state'=>'NY'],
+            ['name'=>'Eli Fenn', 'age'=>'100', 'race'=>'White', 'gender'=>'Male', 'date'=>'2026-08-29', 'city'=>'Sort City', 'state'=>'FL'],
+            ['name'=>'Gus Hal', 'age'=>'Unknown', 'race'=>'Black', 'gender'=>'Male', 'date'=>'2026-08-29', 'city'=>'Sort City', 'state'=>'MI'],
+            ['name'=>'Ida Jay', 'age'=>'40s', 'race'=>'Hispanic', 'gender'=>'Female', 'date'=>'2026-08-28', 'city'=>'Sort City', 'state'=>'AZ'],
+            ['name'=>'Same Sort Name', 'age'=>'33', 'race'=>'White', 'gender'=>'Male', 'date'=>'2026-08-28', 'city'=>'Sort City', 'state'=>'WA'],
+            ['name'=>'Same Sort Name', 'age'=>'44', 'race'=>'Black', 'gender'=>'Female', 'date'=>'2026-08-28', 'city'=>'Sort City', 'state'=>'CO'],
+            ['name'=>'Kim Len', 'age'=>'35', 'race'=>'Native American', 'gender'=>'Male', 'date'=>'2026-08-28', 'city'=>'Sort City', 'state'=>'MN'],
+            ['name'=>'Name withheld by police', 'age'=>'66', 'race'=>'Unknown race', 'gender'=>'Male', 'date'=>'2026-08-27', 'city'=>'Sort City', 'state'=>'NV'],
+            ['name'=>'Moe Nor', 'age'=>'28', 'race'=>'Pacific Islander', 'gender'=>'Male', 'date'=>'2026-08-27', 'city'=>'Sort City', 'state'=>'PA'],
+            ['name'=>'', 'age'=>'Unknown', 'race'=>'Unknown race', 'gender'=>'Unknown', 'date'=>'2026-08-26', 'city'=>'Sort City', 'state'=>'NC'],
+            ['name'=>'Ora Pip', 'age'=>'19', 'race'=>'Black', 'gender'=>'Female', 'date'=>'2026-08-26', 'city'=>'Sort City', 'state'=>'MO'],
+            ['name'=>'Quinn Ray', 'age'=>'50', 'race'=>'White', 'gender'=>'Male', 'date'=>'2026-08-25', 'city'=>'Sort City', 'state'=>'MA'],
+            ['name'=>'Sam Tye', 'age'=>'61', 'race'=>'Asian', 'gender'=>'Male', 'date'=>'2026-08-24', 'city'=>'Sort City', 'state'=>'CA'],
+            ['name'=>'Uma Vee', 'age'=>'', 'race'=>'Black;Hispanic', 'gender'=>'Female', 'date'=>'2026-08-24', 'city'=>'Sort City', 'state'=>'TX'],
+        ];
+        $sortWeek = $buildWeek('2026-08-24', '2026-08-30T12:00:00Z', '2026-08-30', $sortWeekRecords);
+        $sortFixturePath = "$tmp/query-fixture-2026-08-24.json";
+        $writeWeek($sortWeek, $sortFixturePath, $pending);
+        $sizeWeekRecords = [];
+        $sizeNames = ['Alma Bo', 'Bree Cade', 'Cole Dun', 'Drew Ekes', 'Emil Fane', 'Fern Gyle', 'Gale Hark', 'Hale Ives',
+            'Iris Jarn', 'Jude Kell', 'Kip Lorne', 'Lys Mere', 'Mace Nyle', 'Nell Otes', 'Otto Pyle', 'Perch Quay',
+            'Quill Rime', 'Rove Sable', 'Sage Tern', 'Tore Umlat'];
+        $sizeAges = ['30', 'Unknown', '45', '40s', '22', '', '38', '52', 'Unknown', '61', '27', '33', '48', '19', '55',
+            '41', '36', '29', '64', '24'];
+        $sizeRaces = ['Black', 'White', 'Black', 'White', 'Hispanic', 'Black', 'White', 'Unknown race', 'Black', 'White',
+            'Black', 'White', 'Black', 'White', 'Black', 'White', 'Black', 'White', 'Black', 'White'];
+        $sizeDates = ['2026-09-06','2026-09-06','2026-09-06','2026-09-06','2026-09-06',
+            '2026-09-05','2026-09-05','2026-09-05','2026-09-05','2026-09-05',
+            '2026-09-04','2026-09-04','2026-09-04','2026-09-04',
+            '2026-09-03','2026-09-03','2026-09-03',
+            '2026-09-02','2026-09-02',
+            '2026-09-01'];
+        foreach ($sizeNames as $i=>$sizeName) {
+            $record = ['name'=>$sizeName, 'age'=>$sizeAges[$i], 'race'=>$sizeRaces[$i],
+                'gender'=>$i % 2 ? 'Male' : 'Female', 'image_url'=>$media . str_pad((string)($i + 1), 8, '0', STR_PAD_LEFT)
+                    . '-4d0f-b1c2-' . substr(md5('size' . $i), 0, 12) . '.jpg',
+                'date'=>$sizeDates[$i], 'city'=>'Austin', 'state'=>'TX', 'officers'=>'2',
+                'article_url'=>$base . substr(md5('article' . $i), 0, 8) . '-5cf107b6-25c4-4c9f-8bd5-57eef9b88953/',
+                'image_cached'=>'/data/img/police/' . $photos[$i % 3]];
+            if ($i === 12) $record['name'] = 'Name withheld by police';
+            $sizeWeekRecords[] = $record;
+        }
+        $sizeWeek = $buildWeek('2026-08-31', '2026-09-06T12:00:00Z', '2026-09-06', $sizeWeekRecords);
+        $sizeFixturePath = "$tmp/query-fixture-2026-08-31.json";
+        $writeWeek($sizeWeek, $sizeFixturePath, $pending);
+        foreach ([$sortWeek, $sizeWeek] as $week) {
+            foreach ($week->records as $record) {
+                $name = police_photo_name($record);
+                if ($name !== null) {
+                    $sourcePath = "$root/public/data/img/police/$name";
+                    if (is_file($sourcePath)) copy($sourcePath, "$pending/img/$name");
+                }
+            }
+        }
+        $allFixtureFiles = array_merge($fixtureFiles, [$sortFixturePath, $sizeFixturePath]);
+
         // Build one candidate from the fixture weeks and use the pull gate.
         $noop = function() {};
         $approveFixtures = function () use ($live, $pending, $noop): void {
@@ -215,7 +319,7 @@ function run_query_checks(): int
         $result = query_endpoint($live, $params);
 
         $directCount = 0;
-        foreach ($fixtureFiles as $file) {
+        foreach ($allFixtureFiles as $file) {
             $data = json_decode(file_get_contents($file), false, 512, JSON_THROW_ON_ERROR);
             $directCount += count($data->records);
         }
@@ -339,6 +443,230 @@ function run_query_checks(): int
         } else {
             record_result('Hand-count: combined batch', false, 'Batch 1 does not match counter');
         }
+
+        // ========================================================================
+        // FULL-RANGE DEFAULT PROOF (7D): no from/to spans the whole approved range
+        // ========================================================================
+
+        $hashTree = static function (string $dir): array {
+            $out = [];
+            foreach (glob("$dir/police-rooms.json") ?: [] as $f) $out[basename($f)] = hash_file('sha256', $f);
+            foreach (glob("$dir/police-week-*.json") ?: [] as $f) $out[basename($f)] = hash_file('sha256', $f);
+            return $out;
+        };
+        $storeBefore = $hashTree($live)
+            + [$sortFixturePath => hash_file('sha256', $sortFixturePath),
+               $sizeFixturePath => hash_file('sha256', $sizeFixturePath)];
+
+        $storeCount = 0;
+        foreach ($allFixtureFiles as $file) {
+            $storeCount += count(json_decode(file_get_contents($file), false, 512, JSON_THROW_ON_ERROR)->records);
+        }
+        $params = ['exhibit' => 'police-murders'];
+        $endpointResult = query_endpoint($live, $params);
+        record_result('Full-range default: whole approved range', $endpointResult['schema'] === 'jdv-query/2'
+            && $endpointResult['query']['preset'] === 'all'
+            && $endpointResult['match_count'] === $storeCount
+            && $endpointResult['period']['from'] === '2026-07-20'
+            && $endpointResult['period']['to'] === '2026-09-06'
+            && $endpointResult['period']['weeks_in_period'] === 7
+            && $endpointResult['period']['approved_weeks'] === 6
+            && $endpointResult['period']['complete'] === false,
+            "match_count={$endpointResult['match_count']} of {$storeCount} approved; 6 of 7 weeks "
+            . '(the 2026-08-03 gap is honestly incomplete), counts not arrays');
+
+        // ========================================================================
+        // SORT PROOF (7D check 1): all six sorts against the independent counter,
+        // on a fixture set with ties, missing ages, and missing and withheld names
+        // ========================================================================
+
+        $sorts = ['date_desc', 'date_asc', 'name_asc', 'name_desc', 'age_asc', 'age_desc'];
+        foreach ($sorts as $sort) {
+            $counterResult = police_query_count($allFixtureFiles, ['sort' => $sort]);
+            $counterRows = array_column($counterResult['records'], 'row');
+            $params = ['exhibit' => 'police-murders', 'sort' => $sort, 'batch' => 1];
+            $first = query_endpoint($live, $params);
+            $endpointRows = [];
+            for ($b = 1; $b <= $first['batch']['total']; $b++) {
+                $batchParams = $params;
+                $batchParams['batch'] = $b;
+                $batchResult = $b === 1 ? $first : query_endpoint($live, $batchParams);
+                foreach ($batchResult['records'] as $row) $endpointRows[] = $row;
+            }
+            $passed = $first['match_count'] === $counterResult['match_count'] && $endpointRows === $counterRows;
+            $divergence = '';
+            if (!$passed) {
+                foreach ($endpointRows as $i => $row) {
+                    if (($row['ref'] ?? null) !== ($counterRows[$i]['ref'] ?? null)) {
+                        $divergence = "; first divergence at position " . ($i + 1)
+                            . ": endpoint ref " . ($row['ref'] ?? 'none') . ", counter ref " . ($counterRows[$i]['ref'] ?? 'none');
+                        break;
+                    }
+                }
+            }
+            record_result("Sort proof: $sort", $passed,
+                $passed ? "Order matches the counter over {$counterResult['match_count']} records, all batches concatenated"
+                    : "match: endpoint={$first['match_count']}, counter={$counterResult['match_count']}$divergence");
+        }
+        $counterResult = police_query_count($allFixtureFiles, []);
+        $noSort = query_endpoint($live, ['exhibit' => 'police-murders']);
+        $explicit = query_endpoint($live, ['exhibit' => 'police-murders', 'sort' => 'date_desc']);
+        record_result('Sort proof: default is date_desc', $noSort['query']['sort'] === 'date_desc'
+            && $noSort['records'] === $explicit['records']
+            && $noSort['records'] === array_slice(array_column($counterResult['records'], 'row'), 0, count($noSort['records'])),
+            'An omitted sort equals an explicit date_desc');
+
+        // ========================================================================
+        // SORT ALLOWLIST PROOF (7D check 2): a bad sort value is refused, no
+        // silent fallback; unknown fields keep the existing 400 proof below
+        // ========================================================================
+
+        $result = query_endpoint($live, ['exhibit' => 'police-murders', 'sort' => 'date_desc_late']);
+        record_result('Sort allowlist: unknown value refused',
+            isset($result['error']) && $result['error']['code'] === 'bad_value' && $result['error']['field'] === 'sort',
+            'Unknown sort value: 400 bad_value, no silent fallback');
+        $result = query_endpoint($live, ['exhibit' => 'police-murders', 'sort' => '']);
+        record_result('Sort allowlist: empty value refused',
+            isset($result['error']) && $result['error']['code'] === 'bad_value' && $result['error']['field'] === 'sort',
+            'Empty sort value: 400 bad_value');
+        $result = query_endpoint($live, ['exhibit' => 'police-murders', 'sort' => ['date_desc']]);
+        record_result('Sort allowlist: array value refused',
+            isset($result['error']) && $result['error']['code'] === 'bad_value',
+            'Array sort value: 400 bad_value');
+
+        // ========================================================================
+        // LABEL PROOF (7D check 4): labels appear in query output, stored bytes
+        // stay raw
+        // ========================================================================
+
+        $params = ['exhibit' => 'police-murders', 'from' => '2026-08-10', 'to' => '2026-08-16'];
+        $endpointResult = query_endpoint($live, $params);
+        $withheldSeen = 0;
+        $unknownRaceSeen = 0;
+        $labelsHonest = true;
+        foreach ($endpointResult['records'] as $record) {
+            if ($record['name'] === 'Name withheld by police' || $record['name'] === '') {
+                $withheldSeen++;
+                if ($record['name_label'] !== 'Withheld/Unknown') $labelsHonest = false;
+            } elseif ($record['name_label'] !== $record['name']) {
+                $labelsHonest = false;
+            }
+            if ($record['race'] === 'Unknown race' || $record['race'] === '') {
+                $unknownRaceSeen++;
+                if ($record['race_label'] !== 'Withheld/Unknown') $labelsHonest = false;
+            } elseif ($record['race_label'] !== $record['race']) {
+                $labelsHonest = false;
+            }
+        }
+        record_result('Label proof: withheld and unknown in query output', $labelsHonest && $withheldSeen > 0 && $unknownRaceSeen > 0,
+            "withheld names=$withheldSeen, unknown race=$unknownRaceSeen; labels read Withheld/Unknown, raw values unchanged");
+
+        $params = ['exhibit' => 'police-murders', 'from' => '2026-08-24', 'to' => '2026-08-30'];
+        $endpointResult = query_endpoint($live, $params);
+        $missingSeen = 0;
+        $withheldSeen = 0;
+        $labelsHonest = true;
+        foreach ($endpointResult['records'] as $record) {
+            if ($record['name'] === '') {
+                $missingSeen++;
+                if ($record['name_label'] !== 'Withheld/Unknown') $labelsHonest = false;
+            } elseif ($record['name'] === 'Name withheld by police') {
+                $withheldSeen++;
+                if ($record['name_label'] !== 'Withheld/Unknown') $labelsHonest = false;
+            } elseif ($record['name_label'] !== $record['name']) {
+                $labelsHonest = false;
+            }
+        }
+        record_result('Label proof: missing and withheld names', $labelsHonest && $missingSeen > 0 && $withheldSeen > 0,
+            "missing names=$missingSeen, withheld names=$withheldSeen; both read Withheld/Unknown");
+
+        $metaResult = query_endpoint($live, ['exhibit' => 'police-murders', 'meta' => 1]);
+        $unknownRaceFacet = null;
+        foreach ($metaResult['facets']['race'] as $facet) {
+            if ($facet['value'] === 'Unknown race') $unknownRaceFacet = $facet;
+        }
+        record_result('Label proof: facets stay raw and carry a label', $unknownRaceFacet !== null
+            && $unknownRaceFacet['label'] === 'Withheld/Unknown'
+            && $unknownRaceFacet['count'] > 0
+            && $metaResult['facets_basis'] === 'counts over all approved records',
+            'Facet values stay raw, each entry carries a label, counts labelled over all approved records');
+
+        // ========================================================================
+        // META PROOF (7D): coverage, source max date, pulled_at, approved_at;
+        // the room-preset list stays a list
+        // ========================================================================
+
+        $liveIndex = json_decode(file_get_contents("$live/police-rooms.json"), false, 512, JSON_THROW_ON_ERROR);
+        $maxApprovedAt = max(array_column($liveIndex->records, 'approved_at'));
+        record_result('Meta proof: schema and room list', is_array($metaResult['approved_weeks'])
+            && $metaResult['schema'] === 'jdv-query/2'
+            && $metaResult['approved_weeks'] === array_column($liveIndex->records, 'week_start'),
+            'approved_weeks stays a list, so ?room=<week> presets keep working');
+        record_result('Meta proof: coverage and source dates',
+            $metaResult['coverage'] === ['start'=>'2026-07-20', 'end'=>'2026-09-06']
+            && $metaResult['source_max_date'] === '2026-09-06'
+            && $metaResult['pulled_at'] === '2026-09-06T12:00:00Z'
+            && $metaResult['approved_at'] === $maxApprovedAt,
+            'Coverage start and end, source max date, pulled_at, and approved_at come from the approved store');
+        $facetShape = true;
+        foreach (['race', 'gender', 'state'] as $key) {
+            foreach ($metaResult['facets'][$key] as $facet) {
+                if (!isset($facet['value'], $facet['label'], $facet['count'])) $facetShape = false;
+            }
+        }
+        record_result('Meta proof: facet entries labelled', $facetShape, 'value, label, and count on every facet entry');
+
+        // ========================================================================
+        // CONCATENATION PROOF (7D check 3): every batch of a sorted set
+        // concatenated equals the full sorted set, no repeat or gap
+        // ========================================================================
+
+        $counterRows = array_column(police_query_count($allFixtureFiles, [])['records'], 'row');
+        $first = query_endpoint($live, ['exhibit' => 'police-murders']);
+        $total = $first['batch']['total'];
+        $concat = [];
+        $refs = [];
+        $bookkeeping = $total === police_query_total_batches($first['match_count'])
+            && $first['batch']['number'] === 1
+            && $first['batch']['count'] === count($first['records'])
+            && $first['batch']['first'] === 1;
+        for ($b = 1; $b <= $total; $b++) {
+            $batchResult = $b === 1 ? $first : query_endpoint($live, ['exhibit' => 'police-murders', 'batch' => $b]);
+            $bookkeeping = $bookkeeping
+                && $batchResult['batch']['number'] === $b
+                && $batchResult['batch']['count'] === count($batchResult['records'])
+                && $batchResult['batch']['first'] === count($concat) + 1
+                && $batchResult['batch']['last'] === count($concat) + count($batchResult['records'])
+                && ($b < $total ? count($batchResult['records']) === 20 : count($batchResult['records']) > 0);
+            foreach ($batchResult['records'] as $row) {
+                $concat[] = $row;
+                $refs[] = $row['ref'];
+            }
+        }
+        record_result('Concatenation proof: batches equal full sorted set', $bookkeeping
+            && count($concat) === $first['match_count']
+            && $concat === $counterRows,
+            "total batches=$total, match_count={$first['match_count']}, concatenated batches equal the full sorted set");
+        record_result('Concatenation proof: no repeat or gap',
+            count(array_unique($refs)) === count($refs) && count($refs) === $first['match_count'],
+            'Every record appears exactly once across all batch edges');
+
+        // ========================================================================
+        // SIZE PROOF (7D check 5): a full 20-record batch with realistic URL
+        // lengths is 25,600 B or less
+        // ========================================================================
+
+        $params = ['exhibit' => 'police-murders', 'from' => '2026-08-31', 'to' => '2026-09-06'];
+        $endpointResult = query_endpoint($live, $params);
+        $bytes = strlen(json_encode($endpointResult, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        record_result("Size proof: full 20-record batch is $bytes B", $endpointResult['batch']['count'] === 20 && $bytes <= 25600,
+            "A full 20-record batch with realistic URL lengths is $bytes B (limit 25,600 B)");
+
+        $storeAfter = $hashTree($live)
+            + [$sortFixturePath => hash_file('sha256', $sortFixturePath),
+               $sizeFixturePath => hash_file('sha256', $sizeFixturePath)];
+        record_result('Label proof: raw stored files unchanged', $storeBefore === $storeAfter,
+            'Query and meta calls are read-only; stored bytes identical');
 
         // ========================================================================
         // BATCH PROOF
@@ -806,12 +1134,17 @@ function run_query_checks(): int
             $corrupt($entries[0]);
             $result = query_endpoint($live, []);
             $failure = ['week'=>$entries[0]->week_start, 'reason'=>'hash_mismatch'];
-            $remaining = $entries[1]->week_start;
-            $remainingRows = array_filter($result['records'], static fn($r) => str_starts_with($r['ref'], $remaining . ':'));
+            $failedRows = array_filter($result['records'], static fn($r) => str_starts_with($r['ref'], $entries[0]->week_start . ':'));
+            $expectedMatches = array_sum($counts) - $counts[$entries[0]->week_start];
             record_result('Hash proof: newest failure reported', in_array($failure, $result['period']['excluded_weeks'], true)
-                && $result['match_count'] === $counts[$remaining] && count($remainingRows) === count($result['records']));
-            record_result('Hash proof: panel receives unavailable notice', in_array($failure, $result['period']['excluded_weeks'], true)
-                && $result['period']['complete'] && $result['period']['from'] === $remaining);
+                && $result['match_count'] === $expectedMatches
+                && count($failedRows) === 0,
+                "Corrupted week absent from records; match_count={$result['match_count']} spans the verified weeks only");
+            record_result('Hash proof: unavailable notice carried', in_array($failure, $result['period']['excluded_weeks'], true)
+                && $result['period']['complete'] === false
+                && $result['period']['from'] === $entries[count($entries) - 1]->week_start
+                && $result['period']['to'] === $entries[1]->week_end,
+                'The failed week narrows the default range to the verified weeks and the period is honestly incomplete');
             $restore();
 
             $corrupt($entries[1]);

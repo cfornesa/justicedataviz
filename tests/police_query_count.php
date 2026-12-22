@@ -1,11 +1,22 @@
 <?php
 /**
- * Independent counter for Police query checks (Issue #43, Slice 5C)
+ * Independent counter for Police query checks (Issue #43, Slice 5C; sort and labels, Issue #73, Slice 7D)
  *
  * Reads fixture JSON directly with its own loop. Makes NO calls into lib/query.
- * Used by police_query_test.php to verify counts and batch contents.
+ * Used by police_query_test.php to verify counts, batch contents, sort order, and labels.
  */
 declare(strict_types=1);
+
+/**
+ * The ruled display label, implemented independently of lib/query so the endpoint's
+ * label output is cross-checked: for name and race, an empty value or the field's
+ * withheld/unknown literal reads 'Withheld/Unknown'; any other value is itself.
+ */
+function police_query_label(string $field, string $value): string
+{
+    $literal = $field === 'name' ? 'Name withheld by police' : ($field === 'race' ? 'Unknown race' : null);
+    return $literal !== null && ($value === '' || $value === $literal) ? 'Withheld/Unknown' : $value;
+}
 
 /**
  * Count and retrieve matching records from fixtures based on query parameters.
@@ -19,6 +30,7 @@ declare(strict_types=1);
  *   - age_max: maximum age (inclusive) or null
  *   - from: start date (inclusive) or null
  *   - to: end date (inclusive) or null
+ *   - sort: one of date_desc (default), date_asc, name_asc, name_desc, age_asc, age_desc
  * @return array ['match_count' => int, 'period_count' => int, 'records' => array]
  */
 function police_query_count(array $fixtureFiles, array $filters): array
@@ -34,6 +46,7 @@ function police_query_count(array $fixtureFiles, array $filters): array
     $ageMax = $filters['age_max'] ?? null;
     $from = $filters['from'] ?? null;
     $to = $filters['to'] ?? null;
+    $sort = $filters['sort'] ?? 'date_desc';
 
     // Sort fixtures by week_start descending (newest first) for consistency
     $sortedFixtures = $fixtureFiles;
@@ -43,6 +56,7 @@ function police_query_count(array $fixtureFiles, array $filters): array
         return strcmp($bData->coverage->start ?? '', $aData->coverage->start ?? '');
     });
 
+    $seq = 0;
     foreach ($sortedFixtures as $file) {
         $data = json_decode(file_get_contents($file), false, 512, JSON_THROW_ON_ERROR);
 
@@ -74,7 +88,7 @@ function police_query_count(array $fixtureFiles, array $filters): array
             if ($ageMin !== null && $ageNumeric !== null && $ageNumeric < $ageMin) continue;
             if ($ageMax !== null && $ageNumeric !== null && $ageNumeric > $ageMax) continue;
 
-            // Record matches all filters
+            // Record matches all filters; row shape mirrors the endpoint's response row.
             $ref = ($data->coverage->start ?? '') . ':' . ($index + 1);
             $row = [
                 'name' => $record->name ?? '',
@@ -82,30 +96,60 @@ function police_query_count(array $fixtureFiles, array $filters): array
                 'race' => $record->race ?? '',
                 'gender' => $record->gender ?? '',
                 'image_url' => $record->image_url ?? '',
+            ];
+            if (isset($record->image_cached)) {
+                $row['image_cached'] = (string)$record->image_cached;
+            }
+            $row += [
                 'date' => $record->date ?? '',
                 'city' => $record->city ?? '',
                 'state' => $record->state ?? '',
                 'officers' => $record->officers ?? '',
                 'article_url' => $record->article_url ?? '',
                 'ref' => $ref,
+                'name_label' => police_query_label('name', $row['name']),
+                'race_label' => police_query_label('race', $row['race']),
             ];
-            if (isset($record->image_cached)) {
-                $row['image_cached'] = $record->image_cached;
-            }
+            $name = $row['name'];
             $matches[] = [
                 'row' => $row,
-                'position' => $index,
+                'flag' => police_query_label('name', $name) === 'Withheld/Unknown' ? 1 : 0,
+                'lc' => mb_strtolower($name),
+                'age' => $ageNumeric,
+                'seq' => $seq++,
             ];
         }
     }
 
-    // Sort matches by R2 order: date DESC, name ASC, position ASC
-    usort($matches, function($a, $b) {
-        $cmp = strcmp($b['row']['date'], $a['row']['date']);
-        if ($cmp !== 0) return $cmp;
-        $cmp = strcmp($a['row']['name'], $b['row']['name']);
-        if ($cmp !== 0) return $cmp;
-        return $a['position'] <=> $b['position'];
+    // Chosen key, then the fixed tie-break chain: date descending, name ascending
+    // (case-insensitive, withheld/empty last), then store position.
+    $byName = function($a, $b) {
+        return $a['flag'] <=> $b['flag'] ?: strcmp($a['lc'], $b['lc']);
+    };
+    $byDateDesc = function($a, $b) {
+        return strcmp($b['row']['date'], $a['row']['date']);
+    };
+    usort($matches, function($a, $b) use ($sort, $byName, $byDateDesc) {
+        switch ($sort) {
+            case 'date_asc':
+                $cmp = strcmp($a['row']['date'], $b['row']['date']);
+                break;
+            case 'name_asc':
+                $cmp = $byName($a, $b);
+                break;
+            case 'name_desc':
+                $cmp = ($a['flag'] <=> $b['flag']) ?: strcmp($b['lc'], $a['lc']);
+                break;
+            case 'age_asc':
+                $cmp = (($a['age'] === null) <=> ($b['age'] === null)) ?: ($a['age'] <=> $b['age']);
+                break;
+            case 'age_desc':
+                $cmp = (($a['age'] === null) <=> ($b['age'] === null)) ?: ($b['age'] <=> $a['age']);
+                break;
+            default:
+                $cmp = $byDateDesc($a, $b);
+        }
+        return $cmp !== 0 ? $cmp : ($byDateDesc($a, $b) ?: $byName($a, $b) ?: ($a['seq'] <=> $b['seq']));
     });
 
     return [
@@ -160,7 +204,7 @@ function police_query_total_batches(int $matchCount, int $batchSize = 20): int
 
 // CLI entry point for debugging/verification
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    $usage = "Usage: php police_query_count.php <fixture1.json> [fixture2.json ...] [--race=Black] [--race=White] [--gender=Male] [--state=TX] [--age-min=20] [--age-max=40] [--from=2026-08-10] [--to=2026-08-16]\n";
+    $usage = "Usage: php police_query_count.php <fixture1.json> [fixture2.json ...] [--race=Black] [--race=White] [--gender=Male] [--state=TX] [--age-min=20] [--age-max=40] [--from=2026-08-10] [--to=2026-08-16] [--sort=date_desc]\n";
 
     if ($argc < 2) {
         fwrite(STDERR, $usage);
@@ -176,6 +220,7 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
         'age_max' => null,
         'from' => null,
         'to' => null,
+        'sort' => null,
     ];
 
     $i = 1;
@@ -196,6 +241,8 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
                 $filters['from'] = substr($arg, 7);
             } elseif (str_starts_with($arg, '--to=')) {
                 $filters['to'] = substr($arg, 5);
+            } elseif (str_starts_with($arg, '--sort=')) {
+                $filters['sort'] = substr($arg, 7);
             } else {
                 fwrite(STDERR, "Unknown option: $arg\n" . $usage);
                 exit(1);
