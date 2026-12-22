@@ -336,6 +336,63 @@ export function createGuideDialog(root, owner, { title, steps }) {
   };
 }
 
+export function createCardDialog(root, owner, { title }) {
+  const layer = document.createElement('div');
+  layer.className = 'jdv-dialog';
+  layer.setAttribute('role', 'dialog');
+  layer.setAttribute('aria-modal', 'true');
+  layer.setAttribute('aria-label', title);
+
+  const card = document.createElement('div');
+  card.className = 'jdv-dialog-card jdv-card-dialog';
+  const header = document.createElement('div');
+  header.className = 'jdv-dialog-header';
+  const heading = document.createElement('h2');
+  heading.className = 'jdv-dialog-title';
+  heading.textContent = title;
+  const closeButton = createPill({ label: '', icon: 'x' });
+  closeButton.setAttribute('aria-label', `Close ${title.toLowerCase()}`);
+
+  const body = document.createElement('div');
+  body.className = 'jdv-dialog-body jdv-card-dialog-body';
+
+  header.append(heading, closeButton);
+  card.append(header, body);
+  layer.appendChild(card);
+  root.appendChild(layer);
+
+  const registration = owner.register({
+    element: layer,
+    modal: true,
+    focusTarget: closeButton,
+  });
+  closeButton.addEventListener('click', () => owner.close({ returnFocus: true }));
+
+  return {
+    registration,
+    body,
+    open({ trigger } = {}) {
+      owner.open(registration, { trigger });
+    },
+  };
+}
+
+export function createCodeBox({ value, label = 'Embed code' }) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'jdv-code-box';
+  input.readOnly = true;
+  input.spellcheck = false;
+  input.setAttribute('aria-label', label);
+  input.value = value;
+  input.addEventListener('focus', () => input.select());
+  return {
+    element: input,
+    set value(next) { input.value = next; },
+    get value() { return input.value; },
+  };
+}
+
 export function mountOverlay(root, entry, handlers = {}) {
   const overlay = document.createElement('div');
   overlay.className = 'jdv-overlay';

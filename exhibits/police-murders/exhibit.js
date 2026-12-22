@@ -44,6 +44,41 @@ const builder = {
   plaqueNote: 'Source holds no date of birth; age is shown where recorded.',
 };
 
+// The batch CSV mirrors the publish step's all-records CSV: the same columns,
+// the same display labels the page shows, and the same formula guard — a cell
+// beginning =, +, -, or @ is prefixed so no downloader's sheet executes it.
+const CSV_HEADINGS = ['Name', 'Age', 'Date of incident', 'City', 'State', 'Race', 'Gender as recorded', 'Officers involved', 'Story link'];
+
+function csvCell(value) {
+  let cell = value === null || value === undefined ? '' : String(value);
+  if (cell.startsWith('=') || cell.startsWith('+') || cell.startsWith('-') || cell.startsWith('@')) cell = "'" + cell;
+  return '"' + cell.replaceAll('"', '""') + '"';
+}
+
+function batchCsv(records, state) {
+  const lines = [CSV_HEADINGS.map(csvCell).join(',')];
+  for (const record of records) {
+    lines.push([
+      text(record.name_label) || text(record.name),
+      text(record.age),
+      text(record.date),
+      text(record.city),
+      text(record.state),
+      text(record.race_label) || text(record.race),
+      text(record.gender),
+      text(record.officers),
+      text(record.article_url),
+    ].map(csvCell).join(','));
+  }
+  const csvText = lines.join('\r\n') + '\r\n';
+  const period = state?.from && state?.to ? state.from + '-to-' + state.to : 'window';
+  return {
+    text: csvText,
+    bytes: new Blob([csvText]).size,
+    filename: 'police-murders-' + period + '-batch-' + (state?.batch || 1) + '.csv',
+  };
+}
+
 const root = document.getElementById('exhibit-root');
 if (root) {
   const byName = (name) => root.querySelector('[data-pm-' + name + ']');
@@ -184,6 +219,37 @@ if (root) {
   }
   function approvedCount() {
     return (meta.facets?.race || []).reduce((sum, facet) => sum + (Number.isInteger(facet.count) ? facet.count : 0), 0);
+  }
+  // The info card mirrors the page it stands on: the intro's own title,
+  // description, credit, and update time; the source link the page prints;
+  // the dates from the meta the page already shows; and the engine's
+  // interaction line, read from the canvas it describes.
+  function infoCard() {
+    const sourceLink = Array.from(document.querySelectorAll('.exhibit-actions a'))
+      .find((a) => a.textContent.trim().startsWith('Source:'));
+    const dates = [];
+    const updated = text(document.querySelector('#exhibit-updated-at')?.textContent);
+    if (updated) dates.push({ label: 'Updated', value: updated });
+    if (meta?.coverage?.start && meta?.coverage?.end) {
+      dates.push({ label: 'Data window', value: meta.coverage.start + ' to ' + meta.coverage.end });
+    }
+    if (meta?.pulled_at) dates.push({ label: 'Pull date', value: String(meta.pulled_at).slice(0, 10) });
+    return {
+      title: text(document.querySelector('.exhibit-title')?.textContent),
+      description: text(document.querySelector('.exhibit-description')?.textContent),
+      interaction: text(root.querySelector('.jdv-canvas')?.getAttribute('aria-label')),
+      source: sourceLink
+        ? { name: sourceLink.textContent.trim().replace(/^Source:\s*/, ''), url: sourceLink.href }
+        : null,
+      credit: text(document.querySelector('.exhibit-meta span')?.textContent),
+      dates,
+    };
+  }
+  function embedCode() {
+    const title = text(document.querySelector('.exhibit-title')?.textContent) || 'Police Murders';
+    const url = new URL('/police-murders/embed', window.location.origin).href;
+    return '<iframe src="' + url + '" title="' + title.replaceAll('"', '&quot;') + ' — Justice Data Viz"'
+      + ' width="840" height="630" loading="lazy" allowfullscreen></iframe>';
   }
   function caption(state) {
     const parts = [state.from + ' to ' + state.to];
@@ -448,6 +514,7 @@ if (root) {
           notice: els.notice.textContent,
           captionText: caption(state),
           downloadUrl: endpoint + '?' + params,
+          csv: batchCsv(data.records, state),
         };
       } catch (error) {
         if (!signal?.aborted) els.notice.textContent = 'The query endpoint could not be reached. Try Plain view.';
@@ -563,6 +630,23 @@ if (root) {
           siteUrl: 'https://justicedataviz.com',
         },
         fullscreen: true,
+        downloads: {
+          credit: 'Data: Mapping Police Violence',
+          citation: () => ({
+            text: '"Mapping Police Violence," Campaign Zero, accessed ' + new Date().toISOString().slice(0, 10) + '.',
+            url: 'https://mappingpoliceviolence.org/',
+          }),
+          allRecords: {
+            jsonUrl: '/data/police-all-records.json',
+            csvUrl: '/data/police-all-records.csv',
+            count: () => approvedCount() || null,
+          },
+        },
+        below: embed ? null : {
+          embedCode: () => embedCode(),
+          pageLink: () => window.location.href,
+          info: () => infoCard(),
+        },
       },
       fields: { date: 'date', id: (record) => record.ref },
       objectType: 'framedCard',

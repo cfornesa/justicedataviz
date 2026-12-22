@@ -1,7 +1,5 @@
-import { createPanel, createToast } from '../design/overlay.js?v=1.4.0';
+import { createCardDialog, createCodeBox, createPill, createToast } from '../design/overlay.js?v=1.4.0';
 import { iconMarkup } from '../design/icons.js?v=1.4.0';
-
-let controlSequence = 0;
 
 function text(value) {
   if (value === null || value === undefined) return '';
@@ -102,6 +100,38 @@ function imageVariance(context, width, height) {
   return sumSquares / count - mean * mean;
 }
 
+async function copyText(value) {
+  const valueText = text(value);
+  if (!valueText) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(valueText);
+      return true;
+    }
+  } catch { /* fall through to the legacy path */ }
+  try {
+    const area = document.createElement('textarea');
+    area.value = valueText;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
+function aboutSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 'size unavailable';
+  if (bytes < 1024) return `about ${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `about ${Math.round(bytes / 1024)} KB`;
+  return `about ${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function createControls({ shell, owner, groups, buttons, entry, fullscreenTarget, input, hooks }) {
   const config = input && typeof input === 'object' ? input : {};
   const screenshot = config.screenshot && typeof config.screenshot === 'object' ? config.screenshot : null;
@@ -120,12 +150,8 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
   const expandConfig = entry?.buttons?.expand && typeof entry.buttons.expand === 'object'
     ? entry.buttons.expand
     : null;
-  let downloads = (Array.isArray(config.downloads) ? config.downloads : []).flatMap((item) => {
-    const label = text(item?.label);
-    const url = sameOriginUrl(item?.url);
-    const filename = text(item?.filename);
-    return label && url && filename ? [{ label, url, filename }] : [];
-  });
+  const downloadsConfig = config.downloads && typeof config.downloads === 'object' ? config.downloads : null;
+  const belowConfig = config.below && typeof config.below === 'object' ? config.below : null;
 
   const toast = createToast(shell);
 
@@ -133,45 +159,156 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
   const downloadButton = buttons.download ?? null;
   const expandButton = buttons.expand ?? null;
 
-  let menu = null;
-  let list = null;
-  if (downloadButton && groups?.left) {
-    controlSequence += 1;
-    const menuId = `jdv-downloads-${controlSequence}`;
-    menu = createPanel({ id: menuId, label: 'Data downloads', menu: true, owner });
-    list = document.createElement('ul');
-    list.className = 'jdv-menu-list';
-    const credit = document.createElement('p');
-    credit.className = 'jdv-menu-source';
-    credit.textContent = sourceCredit;
-    menu.element.append(list, credit);
-    groups.left.appendChild(menu.element);
-    owner.bindTrigger(downloadButton, menu.registration);
-  }
+  let downloadDialog = null;
+  let batchDownload = null;
+  let allRecords = { probed: false, json: null, csv: null };
+  let allRecordsProbe = null;
 
-  function renderDownloads() {
-    if (!list) return;
-    list.replaceChildren();
-    for (const item of downloads) {
-      const entryItem = document.createElement('li');
-      const link = document.createElement('a');
-      link.className = 'jdv-menu-link';
-      link.setAttribute('href', item.url);
-      link.setAttribute('download', item.filename);
-      link.textContent = item.label;
-      link.addEventListener('click', (event) => {
-        owner.closeIf(menu.registration, { returnFocus: false });
-        if (event.defaultPrevented) {
-          announce(`Download blocked: ${item.label}. Allow downloads for this site and try again.`);
-        } else {
-          announce(`Download requested: ${item.label}. If the browser blocked it, allow downloads and try again.`);
-        }
-      });
-      entryItem.appendChild(link);
-      list.appendChild(entryItem);
+  async function probeUrl(url) {
+    try {
+      const response = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+      if (!response.ok) return null;
+      const length = Number(response.headers.get('Content-Length'));
+      return { url, bytes: Number.isFinite(length) && length > 0 ? length : null };
+    } catch {
+      return null;
     }
   }
-  renderDownloads();
+
+  function probeAllRecords() {
+    if (allRecordsProbe || !downloadsConfig?.allRecords) return allRecordsProbe;
+    const { jsonUrl, csvUrl } = downloadsConfig.allRecords;
+    allRecordsProbe = Promise.all([
+      typeof jsonUrl === 'string' ? probeUrl(jsonUrl) : Promise.resolve(null),
+      typeof csvUrl === 'string' ? probeUrl(csvUrl) : Promise.resolve(null),
+    ]).then(([json, csv]) => {
+      allRecords = { probed: true, json, csv };
+      renderDownloadDialog();
+      updateVisibility();
+    });
+    return allRecordsProbe;
+  }
+
+  function downloadItem({ name, meta, href, filename, build }) {
+    const item = document.createElement('a');
+    item.className = 'jdv-download-item';
+    item.href = href || '#';
+    if (filename) item.setAttribute('download', filename);
+    const nameElement = document.createElement('span');
+    nameElement.className = 'jdv-download-name';
+    nameElement.textContent = name;
+    const metaElement = document.createElement('span');
+    metaElement.className = 'jdv-download-meta';
+    metaElement.textContent = meta;
+    item.append(nameElement, metaElement);
+    item.addEventListener('click', (event) => {
+      if (build) {
+        event.preventDefault();
+        const blob = build();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename || 'exhibit-data.csv';
+        link.hidden = true;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      announce(`Download requested: ${filename || name}. If the browser blocked it, allow downloads and try again.`);
+      owner.closeIf(downloadDialog.registration, { returnFocus: true });
+    });
+    return item;
+  }
+
+  function renderDownloadDialog() {
+    if (!downloadDialog) return;
+    const body = downloadDialog.body;
+    body.replaceChildren();
+    const countMeta = (count) => (Number.isInteger(count) ? ` · ${count} records` : '');
+    const sections = [];
+    if (batchDownload) {
+      const list = document.createElement('div');
+      list.className = 'jdv-download-list';
+      list.appendChild(downloadItem({
+        name: 'This batch — JSON',
+        meta: `JSON · ${aboutSize(batchDownload.jsonBytes)}${countMeta(batchDownload.count)}`,
+        href: batchDownload.href,
+        filename: batchDownload.filename,
+      }));
+      if (batchDownload.csv) {
+        list.appendChild(downloadItem({
+          name: 'This batch — CSV',
+          meta: `CSV · ${aboutSize(batchDownload.csv.bytes)}${countMeta(batchDownload.count)}`,
+          build: () => new Blob([batchDownload.csv.text], { type: 'text/csv' }),
+          filename: batchDownload.csv.filename,
+        }));
+      }
+      sections.push(['This batch', list]);
+    }
+    const allConfig = downloadsConfig?.allRecords;
+    if (allRecords.json || allRecords.csv) {
+      const list = document.createElement('div');
+      list.className = 'jdv-download-list';
+      const allCount = typeof allConfig?.count === 'function' ? allConfig.count() : null;
+      if (allRecords.json) {
+        list.appendChild(downloadItem({
+          name: 'All approved records — JSON',
+          meta: `JSON · ${aboutSize(allRecords.json.bytes)}${countMeta(allCount)}`,
+          href: allConfig.jsonUrl,
+          filename: 'police-all-records.json',
+        }));
+      }
+      if (allRecords.csv) {
+        list.appendChild(downloadItem({
+          name: 'All approved records — CSV',
+          meta: `CSV · ${aboutSize(allRecords.csv.bytes)}${countMeta(allCount)}`,
+          href: allConfig.csvUrl,
+          filename: 'police-all-records.csv',
+        }));
+      }
+      sections.push(['All approved records', list]);
+      const citation = typeof downloadsConfig.citation === 'function' ? downloadsConfig.citation() : null;
+      if (citation && text(citation.text) && httpUrl(citation.url)) {
+        const line = document.createElement('p');
+        line.className = 'jdv-download-citation';
+        line.textContent = `Cite as: ${text(citation.text)} Source: `;
+        const sourceLink = document.createElement('a');
+        sourceLink.href = httpUrl(citation.url);
+        sourceLink.target = '_blank';
+        sourceLink.rel = 'noopener noreferrer';
+        sourceLink.textContent = text(citation.url).replace(/^https?:\/\//, '');
+        line.appendChild(sourceLink);
+        sections[sections.length - 1].push(line);
+      }
+    }
+    for (const [heading, ...parts] of sections) {
+      const headingElement = document.createElement('h3');
+      headingElement.className = 'jdv-card-heading';
+      headingElement.textContent = heading;
+      body.appendChild(headingElement);
+      for (const part of parts) body.appendChild(part);
+    }
+    if (text(downloadsConfig?.credit)) {
+      const credit = document.createElement('p');
+      credit.className = 'jdv-download-credit';
+      credit.textContent = text(downloadsConfig.credit);
+      body.appendChild(credit);
+    }
+    if (!body.childElementCount) {
+      const empty = document.createElement('p');
+      empty.className = 'jdv-download-credit';
+      empty.textContent = 'No downloads are available right now.';
+      body.appendChild(empty);
+    }
+  }
+
+  if (downloadButton && downloadsConfig) {
+    downloadDialog = createCardDialog(shell, owner, { title: 'Download data' });
+    owner.bindTrigger(downloadButton, downloadDialog.registration, { popup: 'dialog' });
+    renderDownloadDialog();
+    probeAllRecords();
+  }
 
   let queryCaption = '';
   let fallback = false;
@@ -203,13 +340,107 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
     if (screenshotButton) {
       screenshotButton.hidden = !screenshotConfigured || !captureSupported || !roomAvailable;
     }
-    if (downloadButton) downloadButton.hidden = downloads.length === 0;
+    if (downloadButton) downloadButton.hidden = !(batchDownload || allRecords.json || allRecords.csv);
     if (expandButton) expandButton.hidden = !fullscreenConfigured || !roomAvailable;
     if (groups?.left) {
       const leftHidden = (!screenshotButton || screenshotButton.hidden)
         && (!downloadButton || downloadButton.hidden);
       groups.left.hidden = leftHidden;
-      if (leftHidden && menu) owner.closeIf(menu.registration, { returnFocus: false });
+      if (leftHidden && downloadDialog) owner.closeIf(downloadDialog.registration, { returnFocus: false });
+    }
+  }
+
+  let belowRow = null;
+  let infoDialog = null;
+
+  function fillInfoDialog() {
+    if (!infoDialog || typeof belowConfig.info !== 'function') return;
+    const info = belowConfig.info() || {};
+    const body = infoDialog.body;
+    body.replaceChildren();
+    if (text(info.title)) {
+      const title = document.createElement('h3');
+      title.className = 'jdv-info-title';
+      title.textContent = text(info.title);
+      body.appendChild(title);
+    }
+    if (text(info.description)) {
+      const description = document.createElement('p');
+      description.className = 'jdv-info-description';
+      description.textContent = text(info.description);
+      body.appendChild(description);
+    }
+    if (text(info.interaction)) {
+      const interaction = document.createElement('p');
+      interaction.className = 'jdv-info-interaction';
+      interaction.textContent = text(info.interaction);
+      body.appendChild(interaction);
+    }
+    if (info.source && text(info.source.name) && httpUrl(info.source.url)) {
+      const source = document.createElement('p');
+      source.className = 'jdv-info-source';
+      source.textContent = 'Source: ';
+      const link = document.createElement('a');
+      link.href = httpUrl(info.source.url);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = text(info.source.name);
+      source.appendChild(link);
+      body.appendChild(source);
+    }
+    if (text(info.credit)) {
+      const credit = document.createElement('p');
+      credit.className = 'jdv-info-credit';
+      credit.textContent = text(info.credit);
+      body.appendChild(credit);
+    }
+    if (Array.isArray(info.dates) && info.dates.length) {
+      const dates = document.createElement('dl');
+      dates.className = 'jdv-info-dates';
+      for (const entry of info.dates) {
+        if (!text(entry?.label) || !text(entry?.value)) continue;
+        const term = document.createElement('dt');
+        term.textContent = text(entry.label);
+        const value = document.createElement('dd');
+        value.textContent = text(entry.value);
+        dates.append(term, value);
+      }
+      if (dates.childElementCount) body.appendChild(dates);
+    }
+  }
+
+  if (belowConfig && entry?.below && shell.parentElement) {
+    belowRow = document.createElement('div');
+    belowRow.className = 'jdv-below-row';
+    const embedButton = createPill({ label: 'EMBED', icon: 'code' });
+    embedButton.setAttribute('aria-label', 'Copy embed code');
+    const linkButton = createPill({ label: 'Copy page link', icon: 'link' });
+    const codeBox = createCodeBox({ value: belowConfig.embedCode ? belowConfig.embedCode() : '' });
+    const infoButton = createPill({ label: 'Info card', icon: 'external-link' });
+    belowRow.append(embedButton, linkButton, codeBox.element, infoButton);
+    shell.parentElement.appendChild(belowRow);
+
+    embedButton.addEventListener('click', async () => {
+      const code = belowConfig.embedCode ? text(belowConfig.embedCode()) : '';
+      if (!code) return;
+      codeBox.value = code;
+      const copied = await copyText(code);
+      announce(copied
+        ? 'Embed code copied. Paste it into your page.'
+        : 'Copy failed. Select the code in the box and copy it manually.');
+    });
+    linkButton.addEventListener('click', async () => {
+      const url = belowConfig.pageLink ? text(belowConfig.pageLink()) : '';
+      if (!url) return;
+      const copied = await copyText(url);
+      announce(copied
+        ? 'Page link copied, with the current filters and sort.'
+        : 'Copy failed. Copy the address from the address bar.');
+    });
+    if (typeof belowConfig.info === 'function') {
+      infoDialog = createCardDialog(shell, owner, { title: 'About this exhibit' });
+      owner.bindTrigger(infoButton, infoDialog.registration, { popup: 'dialog' });
+      fillInfoDialog();
     }
   }
 
@@ -395,16 +626,34 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
     toggleFullscreen,
     setQuery(data, currentWindow, state) {
       queryCaption = text(data.captionText);
-      const url = sameOriginUrl(data.downloadUrl);
-      const period = state?.from && state?.to ? `${state.from}-to-${state.to}`
-        : currentWindow.id || currentWindow.label;
-      downloads = url ? [{
-        label: 'Batch data (JSON)',
-        url,
-        filename: `${filenamePart(screenshot?.slug)}-${filenamePart(period)}-batch-${filenamePart(data.batch?.number)}.json`,
-      }] : [];
-      renderDownloads();
-      if (menu) owner.closeIf(menu.registration, { returnFocus: false });
+      batchDownload = null;
+      const href = sameOriginUrl(data.downloadUrl);
+      const csv = data.csv && typeof data.csv === 'object' && typeof data.csv.text === 'string'
+        && typeof data.csv.filename === 'string'
+        ? {
+          text: data.csv.text,
+          filename: data.csv.filename,
+          bytes: Number.isFinite(data.csv.bytes) && data.csv.bytes > 0 ? data.csv.bytes : data.csv.text.length,
+        }
+        : null;
+      if (href && Array.isArray(data.records)) {
+        const period = state?.from && state?.to ? `${state.from}-to-${state.to}`
+          : currentWindow.id || currentWindow.label;
+        let jsonBytes = 0;
+        try {
+          jsonBytes = JSON.stringify(data).length;
+        } catch {
+          jsonBytes = 0;
+        }
+        batchDownload = {
+          href,
+          filename: `${filenamePart(screenshot?.slug)}-${filenamePart(period)}-batch-${filenamePart(data.batch?.number)}.json`,
+          jsonBytes,
+          count: data.records.length,
+          csv,
+        };
+      }
+      renderDownloadDialog();
       updateVisibility();
     },
     setFallback(value) {
@@ -425,6 +674,7 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
       for (const remove of listeners) remove();
       if (fullscreenFallback) document.body.style.overflow = bodyOverflow;
       fullscreenTarget.classList.remove('jdv-fullscreen-fallback', 'jdv-fullscreen-active');
+      belowRow?.remove();
     },
   };
 }

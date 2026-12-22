@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/scripts/build_police_data.php';
 require_once dirname(__DIR__) . '/lib/pipeline.php';
+require_once dirname(__DIR__) . '/lib/query/police-murders.php';
 
 function police_week(string $week): string
 {
@@ -313,6 +314,96 @@ function police_store_migrate(string $live): void
     }
 }
 
+// One cell rule for every CSV this site writes: a value that could read as a
+// spreadsheet formula gets a leading quote so no downloader's sheet executes it.
+function police_csv_cell(string $value): string
+{
+    if ($value !== '' && strpbrk($value[0], '=+-@') !== false) $value = "'" . $value;
+    return $value;
+}
+
+function police_csv_row(array $cells): string
+{
+    $out = [];
+    foreach ($cells as $cell) {
+        $out[] = '"' . str_replace('"', '""', police_csv_cell((string) $cell)) . '"';
+    }
+    return implode(',', $out);
+}
+
+function police_csv_parse(string $csv): array
+{
+    $rows = [];
+    $row = [];
+    $cell = '';
+    $quoted = false;
+    $length = strlen($csv);
+    for ($i = 0; $i < $length; $i++) {
+        $ch = $csv[$i];
+        if ($quoted) {
+            if ($ch === '"') {
+                if ($i + 1 < $length && $csv[$i + 1] === '"') { $cell .= '"'; $i++; }
+                else $quoted = false;
+            } else $cell .= $ch;
+            continue;
+        }
+        if ($ch === '"') $quoted = true;
+        elseif ($ch === ',') { $row[] = $cell; $cell = ''; }
+        elseif ($ch === "\r" || $ch === "\n") {
+            if ($ch === "\r" && $i + 1 < $length && $csv[$i + 1] === "\n") $i++;
+            $row[] = $cell;
+            $cell = '';
+            if (count($row) > 1 || $row[0] !== '') $rows[] = $row;
+            $row = [];
+        } else $cell .= $ch;
+    }
+    if ($cell !== '' || $row !== []) { $row[] = $cell; $rows[] = $row; }
+    return $rows;
+}
+
+// The all-records rows: the published (withhold-filtered) weeks in page order,
+// with the same display labels the page applies, and a ref in the page's form.
+function police_all_records_rows(array $out): array
+{
+    $rows = [];
+    foreach ($out as $monday => $week) {
+        $position = 0;
+        foreach ($week->records as $record) {
+            $position++;
+            $rows[] = [
+                'name' => (string) $record->name,
+                'name_label' => jdv_police_label('name', (string) $record->name),
+                'age' => (string) $record->age,
+                'date' => (string) $record->date,
+                'city' => (string) $record->city,
+                'state' => (string) $record->state,
+                'race' => (string) $record->race,
+                'race_label' => jdv_police_label('race', (string) $record->race),
+                'gender' => (string) $record->gender,
+                'officers' => (string) $record->officers,
+                'article_url' => (string) $record->article_url,
+                'ref' => $monday . ':' . $position,
+            ];
+        }
+    }
+    return $rows;
+}
+
+function police_all_records_csv(array $rows): string
+{
+    $lines = [police_csv_row([
+        'Name', 'Age', 'Date of incident', 'City', 'State', 'Race',
+        'Gender as recorded', 'Officers involved', 'Story link',
+    ])];
+    foreach ($rows as $row) {
+        $lines[] = police_csv_row([
+            $row['name_label'], $row['age'], $row['date'], $row['city'], $row['state'],
+            $row['race_label'], $row['gender'], $row['officers'], $row['article_url'],
+        ]);
+    }
+    return implode("\r\n", $lines) . "\r\n";
+}
+
 function police_store_clean(string $live, array $keepGens, array $keepNames, array $withheldPhotos): void
 {
     foreach ($withheldPhotos as $name) {
@@ -464,6 +555,67 @@ function police_publish(string $live, string $pending, string $pullId, array $we
         jdv_atomic("$staging/police-latest-week.json", $weekBytes[$newest], static function ($o) use ($spec): void {
             jdv_validate($o, 'police-murders', $spec, $o->updated ?? '');
         }, $writer);
+        $allRows = police_all_records_rows($out);
+        $allCoverage = (object)[
+            'start'=>$entries2[count($entries2) - 1]->week_start,
+            'end'=>$entries2[0]->week_end,
+        ];
+        $all = jdv_envelope('police-murders', ['layer'=>'all_records'], [
+            'source'=>(object)['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/', 'release'=>null],
+            'credit'=>'Data: Mapping Police Violence',
+            'coverage'=>$allCoverage,
+            'totals'=>(object)['records'=>count($allRows)],
+            'records'=>array_map(static fn (array $row): object => (object) $row, $allRows),
+        ], $now);
+        $allCheck = static function (object $o) use ($recordHolds, $entries2, $allCoverage): void {
+            if (($o->schema ?? null) !== 'jdv-data/1' || ($o->exhibit ?? null) !== 'police-murders'
+                || ($o->layer ?? null) !== 'all_records' || !is_array($o->records ?? null) || !$o->records)
+                throw new RuntimeException('Invalid all-records identity');
+            if ((int)($o->totals->records ?? -1) !== count($o->records)
+                || (int)$o->totals->records !== array_sum(array_column($entries2, 'count')))
+                throw new RuntimeException('All-records count mismatch');
+            if ($o->coverage->start !== $allCoverage->start || $o->coverage->end !== $allCoverage->end)
+                throw new RuntimeException('All-records coverage mismatch');
+            $lastDate = null;
+            $lastName = null;
+            foreach ($o->records as $row) {
+                foreach (['name','name_label','age','date','city','state','race','race_label','gender',
+                    'officers','article_url','ref'] as $field)
+                    if (!property_exists($row, $field) || !is_string($row->$field))
+                        throw new RuntimeException('All-records field missing: ' . $field);
+                if ($row->name_label !== jdv_police_label('name', $row->name)
+                    || $row->race_label !== jdv_police_label('race', $row->race))
+                    throw new RuntimeException('All-records label mismatch');
+                if (!jdv_date($row->date) || $row->date < $o->coverage->start || $row->date > $o->coverage->end)
+                    throw new RuntimeException('All-records date outside coverage');
+                if (isset($recordHolds[police_record_key($row)]))
+                    throw new RuntimeException('Withheld record present in all-records');
+                if ($lastDate !== null && ($row->date > $lastDate
+                    || ($row->date === $lastDate && strcmp($row->name, $lastName) < 0)))
+                    throw new RuntimeException('All-records order violated');
+                $lastDate = $row->date;
+                $lastName = $row->name;
+            }
+        };
+        $allCheck($all);
+        $allJson = police_json($all);
+        jdv_atomic("$staging/police-all-records.json", $allJson, $allCheck, $writer);
+        $allCsv = police_all_records_csv($allRows);
+        if (@file_put_contents("$staging/police-all-records.csv", $allCsv) === false
+            || hash_file('sha256', "$staging/police-all-records.csv") !== hash('sha256', $allCsv))
+            throw new RuntimeException('All-records CSV staging failed');
+        $allCsvExpected = [[
+            'Name', 'Age', 'Date of incident', 'City', 'State', 'Race',
+            'Gender as recorded', 'Officers involved', 'Story link',
+        ]];
+        foreach ($allRows as $row) {
+            $allCsvExpected[] = array_map(police_csv_cell(...), [
+                $row['name_label'], $row['age'], $row['date'], $row['city'], $row['state'],
+                $row['race_label'], $row['gender'], $row['officers'], $row['article_url'],
+            ]);
+        }
+        if (police_csv_parse((string) file_get_contents("$staging/police-all-records.csv")) !== $allCsvExpected)
+            throw new RuntimeException('All-records CSV round-trip mismatch');
         $publish = (object)['schema'=>'jdv-publish/1', 'pull_id'=>$pullId,
             'withhold_sha256'=>police_withholds_hash($entries), 'published_at'=>$now];
         jdv_atomic("$staging/publish.json", police_json($publish), static function ($o): void {
@@ -474,7 +626,8 @@ function police_publish(string $live, string $pending, string $pullId, array $we
             if (!is_file("$staging/{$entry->file}") || hash_file('sha256', "$staging/{$entry->file}") !== $entry->sha256)
                 throw new RuntimeException('Staged week hash mismatch');
         if (hash_file('sha256', "$staging/police-latest-week.json") !== $entries2[0]->sha256
-            || hash_file('sha256', "$staging/police-rooms.json") !== hash('sha256', $roomsJson))
+            || hash_file('sha256', "$staging/police-rooms.json") !== hash('sha256', $roomsJson)
+            || hash_file('sha256', "$staging/police-all-records.json") !== hash('sha256', $allJson))
             throw new RuntimeException('Staged index hash mismatch');
         $photoDir = "$live/img/police";
         if (!is_dir($photoDir) && !@mkdir($photoDir, 0755, true) && !is_dir($photoDir))
@@ -490,7 +643,8 @@ function police_publish(string $live, string $pending, string $pullId, array $we
                     || sha1_file("$photoDir/$name") !== sha1_file("$pending/img/$name"))
                     throw new RuntimeException('Photo write failed');
             }
-        $keepNames = ['police-rooms.json'=>true, 'police-latest-week.json'=>true];
+        $keepNames = ['police-rooms.json'=>true, 'police-latest-week.json'=>true,
+            'police-all-records.json'=>true, 'police-all-records.csv'=>true];
         foreach ($entries2 as $entry) $keepNames[$entry->file] = true;
         foreach (array_keys($keepNames) as $name) {
             if (is_link("$live/$name")) continue;

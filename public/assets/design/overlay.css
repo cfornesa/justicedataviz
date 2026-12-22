@@ -598,6 +598,163 @@
   }
 }
 
+/* Card dialogs (download, info): the record-view card chrome with a titled,
+   closable header and a stacking body. */
+.jdv-card-dialog {
+  width: min(100%, 26rem);
+}
+
+.jdv-card-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.jdv-card-heading {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--jdv-color-text-muted);
+}
+
+.jdv-download-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.jdv-download-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--jdv-radius-button);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--jdv-color-text);
+  text-decoration: none;
+}
+
+.jdv-download-item:hover,
+.jdv-download-item:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--jdv-color-border-strong);
+}
+
+.jdv-download-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.jdv-download-meta {
+  color: var(--jdv-color-text-muted);
+  font-size: 0.78rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.jdv-download-citation {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  border-inline-start: 3px solid #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--jdv-color-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.jdv-download-citation a,
+.jdv-info-source a {
+  color: #8bb8ff;
+  font-weight: 600;
+}
+
+.jdv-download-credit,
+.jdv-info-credit {
+  margin: 0;
+  color: var(--jdv-color-text-muted);
+  font-size: 0.8rem;
+}
+
+.jdv-info-title {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  color: var(--jdv-color-text);
+}
+
+.jdv-info-description {
+  margin: 0;
+  color: var(--jdv-color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.jdv-info-interaction {
+  margin: 0;
+  color: var(--jdv-color-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.jdv-info-source,
+.jdv-info-dates {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--jdv-color-text);
+}
+
+.jdv-info-dates {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.3rem 0.75rem;
+}
+
+.jdv-info-dates dt {
+  color: var(--jdv-color-text-muted);
+  font-weight: 600;
+}
+
+.jdv-info-dates dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The action row below the viewer: embed pill, page-link pill, code box, info. */
+.jdv-below-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--jdv-color-surface-card);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--jdv-color-text);
+}
+
+.jdv-below-row .jdv-code-box {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--jdv-radius-button);
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--jdv-color-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+}
+
+.jdv-below-row .jdv-code-box:focus-visible {
+  outline: var(--jdv-focus-ring-width) solid var(--jdv-color-focus);
+  outline-offset: var(--jdv-focus-ring-offset);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .jdv-overlay *,
   .jdv-overlay *::before,
