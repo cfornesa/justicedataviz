@@ -782,16 +782,30 @@ function police_withhold_apply(string $live, string $pending, array $add, array 
         $pullId = police_current_pull($live);
         if ($pullId === null) {
             if ($dry) return 'Would update the withhold list (' . count($newEntries) . ' entries)';
-            police_withholds_write($pending, $newEntries);
+            try {
+                police_withholds_write($pending, $newEntries);
+            } catch (Throwable $e) {
+                throw new RuntimeException(($remove ? 'Resolve' : 'Withhold') . ' not recorded; press Retry', 0, $e);
+            }
             return 'Withhold list updated; it applies at the next approval';
         }
         $pull = police_pull_read($pending, $pullId);
         if ($dry) return sprintf('Would update the withhold list (%d entries) and republish pull %s from the current generation',
             count($newEntries), $pullId);
-        $out = police_publish($live, $pending, $pullId, $pull['weeks'], $newEntries, $dry,
-            $message . '; database updated', $update, $writer);
-        police_withholds_write($pending, $newEntries);
-        return $out;
+        // The list is the authority for this and every later approval.
+        // Persist it before switching the public generation, even if publishing fails.
+        $action = $remove ? 'Resolve' : 'Withhold';
+        try {
+            police_withholds_write($pending, $newEntries);
+        } catch (Throwable $e) {
+            throw new RuntimeException($action . ' not recorded; press Retry', 0, $e);
+        }
+        try {
+            return police_publish($live, $pending, $pullId, $pull['weeks'], $newEntries, $dry,
+                $message . '; database updated', $update, $writer);
+        } catch (Throwable $e) {
+            throw new RuntimeException($action . ' recorded; publication incomplete; press Retry', 0, $e);
+        }
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);

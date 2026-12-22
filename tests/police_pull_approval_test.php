@@ -505,6 +505,38 @@ try {
     check($out['result'] === 'fail' && count($logs) === 5 && $logs[4][2] === 'fail', 'Admin withhold validation');
     passed('admin wrappers reuse the one gate: approve, withhold, resolve, noop, invalid kind');
 
+    $stampFailure = static function (): void { throw new RuntimeException('stamp'); };
+    $next = jdv_build_police_data("$tmp/b.csv", "$adminLive/police-latest-week.json", $adminPending, $localCache);
+    $entry = (object)['kind'=>'record', 'key'=>$firstKey, 'label'=>'Fixture'];
+    try {
+        police_withhold_apply($adminLive, $adminPending, [$entry], [], false, $stampFailure);
+        throw new LogicException('Withhold stamp did not throw');
+    } catch (RuntimeException $e) {
+        check(str_contains($e->getMessage(), 'Withhold recorded'), 'Withhold stamp result');
+    }
+    check(in_array($firstKey, array_column(police_withholds_read($adminPending)->entries, 'key'), true),
+        'Withhold lost on stamp failure');
+    police_approve_pull($next['pull_id'], $adminLive, $adminPending, false, $noop);
+    check(!isset(store_keys(store_records($adminLive))[$firstKey]), 'Withheld record returned on approval');
+    $all = (string)file_get_contents("$adminLive/police-all-records.json");
+    $csv = (string)file_get_contents("$adminLive/police-all-records.csv");
+    check(!str_contains($all, $photoTargets[0]['row']['name']) && !str_contains($csv, $photoTargets[0]['row']['name']),
+        'Withheld record returned in all-records files');
+    passed('B1 withhold stamp failure retains the entry through the next approval');
+
+    try {
+        police_withhold_apply($adminLive, $adminPending, [], [$firstKey], false, $stampFailure);
+        throw new LogicException('Resolve stamp did not throw');
+    } catch (RuntimeException $e) {
+        check(str_contains($e->getMessage(), 'Resolve recorded'), 'Resolve stamp result');
+    }
+    check(!in_array($firstKey, array_column(police_withholds_read($adminPending)->entries, 'key'), true),
+        'Resolve lost on stamp failure');
+    police_approve_pull($next['pull_id'], $adminLive, $adminPending, false, $noop);
+    check(isset(store_keys(store_records($adminLive))[$firstKey]), 'Resolved record missing after approval');
+    passed('B1 resolve stamp failure removes the entry through the next approval');
+
+
     $password = bin2hex(random_bytes(20));
     $hash = password_hash($password, PASSWORD_DEFAULT);
     file_put_contents("$tmp/config.php", "<?php return ['admin'=>['password_hash'=>getenv('PP_HASH'),"
@@ -606,6 +638,30 @@ try {
     [$status] = $http('/owner-admin/?v=week&week=2026-08-10', 'GET', [], $cookie);
     check($status === 404, 'Removed week view served');
     passed('authenticated pages: pull summary, lazy 20-per-page browse, photo bytes, refusals');
+
+    $lock = fopen(sys_get_temp_dir() . '/jdv-approve-' . hash('sha256', realpath($live)), 'c');
+    check($lock !== false && flock($lock, LOCK_EX | LOCK_NB), 'Hold withhold lock');
+    try {
+        [$status] = $http('/owner-admin/', 'POST', ['action'=>'withhold', 'kind'=>'record',
+            'key'=>$firstKey, 'pull'=>$idA, 'csrf'=>$csrf], $cookie, "http://$addr");
+        check($status === 303, 'Failed withhold redirect');
+        [$status, $body] = $http('/owner-admin/?v=photos&pull=' . $idA, 'GET', [], $cookie);
+        check($status === 200 && str_contains($body, 'Withhold not recorded; press Retry')
+            && str_contains($body, '>Retry</button>') && str_contains($body, 'name="action" value="withhold"')
+            && str_contains($body, 'name="key" value="' . $firstKey . '"'), 'Withhold retry screen');
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+    [$status] = $http('/owner-admin/', 'POST', ['action'=>'withhold', 'kind'=>'record',
+        'key'=>$firstKey, 'pull'=>$idA, 'csrf'=>$csrf], $cookie, "http://$addr");
+    check($status === 303 && in_array($firstKey, array_column(police_withholds_read($pending)->entries, 'key'), true),
+        'Withhold retry did not record');
+    [$status, $body] = $http('/owner-admin/?v=photos&pull=' . $idA, 'GET', [], $cookie);
+    check($status === 200 && str_contains($body, 'Withhold recorded; publication incomplete; press Retry')
+        && str_contains($body, '>Retry</button>'), 'Database outage hid retry');
+    passed('rendered withhold failure and retry survive a lock and database outage');
+
 
     $fh = fopen("$tmp/big.csv", 'w');
     fputcsv($fh, $fields, ',', '"', '');

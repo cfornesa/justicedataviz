@@ -100,6 +100,30 @@ function jdv_admin_approve(string $pullId, ?array $config = null, ?callable $upd
     return $out;
 }
 
+// A database outage must not hide the result of the file operation.
+function jdv_admin_withhold_result(string $action, string $target, callable $operation, callable $log): array
+{
+    try {
+        $out = jdv_admin_gate_result(['message'=>$operation()]);
+    } catch (Throwable $e) {
+        $out = jdv_admin_gate_result(['message'=>jdv_safe_error($e->getMessage())]);
+    }
+    if ($out['result'] === 'fail') {
+        if (!in_array($out['message'], [
+            'Withhold not recorded; press Retry', 'Resolve not recorded; press Retry',
+            'Withhold recorded; publication incomplete; press Retry', 'Resolve recorded; publication incomplete; press Retry',
+        ], true))
+            $out['message'] = ($action === 'resolve' ? 'Resolve' : 'Withhold') . ' not recorded; press Retry';
+        $out['retry'] = true;
+    }
+    try {
+        $log($action, $target, $out['result'], $out['result'] === 'fail' ? $out['message'] : null);
+    } catch (Throwable) {
+        if ($out['result'] !== 'fail') $out['message'] .= '; audit log unavailable';
+    }
+    return $out;
+}
+
 function jdv_admin_withhold(string $kind, string $key, string $pullId, ?array $config = null,
     ?callable $update = null, ?callable $log = null): array
 {
@@ -118,14 +142,8 @@ function jdv_admin_withhold(string $kind, string $key, string $pullId, ?array $c
     } catch (Throwable) {
     }
     $entry = (object)['kind'=>$kind, 'key'=>$key, 'label'=>$label ?? ('key ' . substr($key, 0, 12))];
-    try {
-        $message = police_withhold_apply($config['data_dir'], $config['pending_dir'], [$entry], [], false, $update);
-        $out = jdv_admin_gate_result(['message'=>$message]);
-    } catch (Throwable $e) {
-        $out = jdv_admin_gate_result(['message'=>jdv_safe_error($e->getMessage())]);
-    }
-    $log('withhold', $kind . ' ' . substr($key, 0, 12), $out['result'], $out['result'] === 'fail' ? $out['message'] : null);
-    return $out;
+    return jdv_admin_withhold_result('withhold', $kind . ' ' . substr($key, 0, 12),
+        static fn() => police_withhold_apply($config['data_dir'], $config['pending_dir'], [$entry], [], false, $update), $log);
 }
 
 function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update = null, ?callable $log = null): array
@@ -136,14 +154,8 @@ function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update
         $stmt->execute();
     };
     $log ??= static fn($action, $target, $result, $detail) => jdv_admin_police_log(jdv_get_pdo(), $action, $target, $result, $detail);
-    try {
-        $message = police_withhold_apply($config['data_dir'], $config['pending_dir'], [], [$key], false, $update);
-        $out = jdv_admin_gate_result(['message'=>$message]);
-    } catch (Throwable $e) {
-        $out = jdv_admin_gate_result(['message'=>jdv_safe_error($e->getMessage())]);
-    }
-    $log('resolve', substr($key, 0, 12), $out['result'], $out['result'] === 'fail' ? $out['message'] : null);
-    return $out;
+    return jdv_admin_withhold_result('resolve', substr($key, 0, 12),
+        static fn() => police_withhold_apply($config['data_dir'], $config['pending_dir'], [], [$key], false, $update), $log);
 }
 
 function jdv_admin_photo_path(array $config, string $pull, string $name): ?string
@@ -169,6 +181,16 @@ function jdv_admin_police_field(string &$body, string $name, $value): void
     $body .= '<dt>' . jdv_admin_escape($name) . '</dt><dd>' . jdv_admin_escape($value === null ? '—' : (string)$value) . '</dd>';
 }
 
+function jdv_admin_police_retry_form(array $flash): string
+{
+    if ($flash['result'] !== 'fail' || empty($flash['retry']) || empty($flash['retry_fields'])) return '';
+    $body = '<form method="post" action="/owner-admin/"><input type="hidden" name="csrf" value="'
+        . jdv_admin_escape(jdv_admin_csrf()) . '">';
+    foreach ($flash['retry_fields'] as $name => $value)
+        $body .= '<input type="hidden" name="' . jdv_admin_escape($name) . '" value="' . jdv_admin_escape($value) . '">';
+    return $body . '<button type="submit">Retry</button></form>';
+}
+
 function jdv_admin_pending_page(array $config): void
 {
     $body = '<h1>Pending Police pulls</h1><p><a href="/owner-admin/">Admin home</a></p>';
@@ -177,7 +199,8 @@ function jdv_admin_pending_page(array $config): void
     if ($flash !== null) {
         $body .= '<p role="' . ($flash['result'] === 'fail' ? 'alert' : 'status') . '">'
             . jdv_admin_escape($flash['message']) . '</p>';
-        if ($flash['result'] === 'fail' && $flash['retry']) {
+        $body .= jdv_admin_police_retry_form($flash);
+        if ($flash['result'] === 'fail' && $flash['retry'] && empty($flash['retry_fields'])) {
             $body .= '<form method="post" action="/owner-admin/"><input type="hidden" name="action" value="approve">'
                 . '<input type="hidden" name="csrf" value="' . jdv_admin_escape(jdv_admin_csrf()) . '">'
                 . '<input type="hidden" name="pull" value="' . jdv_admin_escape($flash['pull']) . '">'
@@ -240,9 +263,11 @@ function jdv_admin_photos_page(array $config, string $pull, int $page): void
     $body = '<h1>Police pull ' . jdv_admin_escape($pull) . '</h1><p><a href="?v=pending">Pending pulls</a></p>';
     $flash = $_SESSION['police_result'] ?? null;
     unset($_SESSION['police_result']);
-    if ($flash !== null && $flash['pull'] === $pull)
+    if ($flash !== null && $flash['pull'] === $pull) {
         $body .= '<p role="' . ($flash['result'] === 'fail' ? 'alert' : 'status') . '">'
             . jdv_admin_escape($flash['message']) . '</p>';
+        $body .= jdv_admin_police_retry_form($flash);
+    }
     try {
         $pullData = police_pull_read($config['pending_dir'], $pull);
     } catch (Throwable $e) {
@@ -343,14 +368,15 @@ function jdv_admin_police_routes(): void
                     exit;
                 }
                 $out = jdv_admin_withhold($kind, $key, $pull, $config);
-                $_SESSION['police_result'] = ['pull'=>$pull] + $out;
+                $_SESSION['police_result'] = ['pull'=>$pull, 'retry_fields'=>[
+                    'action'=>'withhold', 'kind'=>$kind, 'key'=>$key, 'pull'=>$pull]] + $out;
                 header('Location: /owner-admin/?v=photos&pull=' . rawurlencode($pull), true, 303);
                 exit;
             }
             $key = isset($_POST['key']) && is_string($_POST["key"]) ? $key_guard($_POST["key"]) : null;
             if ($key === null) { jdv_admin_not_found('/owner-admin/'); exit; }
             $out = jdv_admin_resolve($key, $config);
-            $_SESSION['police_result'] = ['pull'=>''] + $out;
+            $_SESSION['police_result'] = ['pull'=>'', 'retry_fields'=>['action'=>'resolve', 'key'=>$key]] + $out;
             header('Location: /owner-admin/?v=pending', true, 303);
             exit;
         }
