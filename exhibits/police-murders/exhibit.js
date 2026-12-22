@@ -13,17 +13,30 @@ function safeHttpUrl(value) {
   }
 }
 
+// The default profile image is chosen only by the source gender value, compared
+// case-insensitively on the whole value. Male in any case chooses the male variant,
+// Female in any case the female variant, and anything else — including Non-Binary
+// in any case, Unknown, any other value, or empty — the unidentified variant. It is
+// never guessed from the person's name.
+function profileVariant(record) {
+  const value = text(record.gender).toLowerCase();
+  if (value === 'male') return 'male';
+  if (value === 'female') return 'female';
+  return 'unidentified';
+}
+
 const builder = {
-  name: (record) => text(record.name) || 'Name withheld',
+  name: (record) => text(record.name_label) || text(record.name),
   photoUrl: (record) => typeof record.image_cached === 'string' && /^\/data\/img\/police\/[a-f0-9]+\.(?:jpe?g|png|webp)$/i.test(record.image_cached) ? new URL(record.image_cached, window.location.origin).href : '',
   storyUrl: (record) => safeHttpUrl(record.article_url),
+  defaultProfile: profileVariant,
   plaqueFields(record) {
     const location = [text(record.city), text(record.state)].filter(Boolean).join(', ');
     return [
       ['Age', text(record.age)],
       ['Date of incident', text(record.date)],
       ['Location', location],
-      ['Race as recorded', text(record.race)],
+      ['Race', text(record.race_label) || text(record.race)],
       ['Gender as recorded', text(record.gender)],
       ['Officers involved', text(record.officers)],
     ].filter((row) => row[1] !== '');

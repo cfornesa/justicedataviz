@@ -1,6 +1,6 @@
 import { createRoom, registerObjectType } from './room.js?v=1.4.0';
 import { createLens } from './lens.js?v=1.2.0';
-import { createRecordView } from './plaque.js?v=1.3.0';
+import { createRecordView } from './plaque.js?v=1.5.0';
 import { createCountWall } from './wall.js?v=1.2.0';
 import { createControls } from './controls.js?v=1.4.0';
 import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.4.0';
@@ -47,7 +47,7 @@ import { getCapability } from '../design/capabilities.js?v=1.3.0';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.4.0';
+const ENGINE_VERSION = '1.5.0';
 const OBJECT_CAP = 300;
 
 const GUIDE_STEPS = [
@@ -223,8 +223,8 @@ export async function mountExhibit(rootEl, options) {
     steps: GUIDE_STEPS,
   });
   const recordView = createRecordView(ui.shell, owner, {
-    onNavigate(step) {
-      if (recordView.getState().recordIndex !== null) openFrame(step);
+    onNavigate(target) {
+      stepToRecord(target);
     },
   });
 
@@ -264,25 +264,64 @@ export async function mountExhibit(rootEl, options) {
     },
   });
 
+  // "Record x of y" counts the visitor's whole match set, not one batch; without a
+  // query source it falls back to the loaded window's record count.
+  function recordDisplay(index) {
+    const batch = result?.batch;
+    if (Number.isInteger(result?.match_count) && Number.isInteger(batch?.first) && batch.first > 0) {
+      return { position: batch.first + index, total: result.match_count };
+    }
+    return { position: index + 1, total: currentWindowRecords.length };
+  }
+
+  function profileVariant(record) {
+    if (typeof options.builder.defaultProfile !== 'function') return '';
+    const value = text(options.builder.defaultProfile(record));
+    return value === 'male' || value === 'female' ? value : 'unidentified';
+  }
+
   function openFrame(index, { trigger } = {}) {
     const record = currentWindowRecords[index];
     if (!record) return;
     selectedFrame = index;
-    const total = currentWindowRecords.length;
     const builder = options.builder;
+    const display = recordDisplay(index);
     if (recordView.getState().open) {
-      recordView.show(record, index, total, builder);
+      recordView.show(record, index, display, builder);
     } else {
-      recordView.open(record, index, total, builder, {
+      recordView.open(record, index, display, builder, {
         trigger: trigger ?? room?.canvas ?? null,
       });
     }
     room.loadPhoto(index).then((image) => {
       const state = recordView.getState();
-      if (state.open && state.recordIndex === index) {
-        recordView.setPhoto(image, options.builder.name(record));
+      if (!state.open || state.recordIndex !== index || currentWindowRecords[state.recordIndex] !== record) return;
+      if (image) {
+        recordView.setPhoto(image, builder.name(record));
+        return;
       }
+      const variant = profileVariant(record);
+      if (variant) recordView.setDefaultImage(variant);
     });
+  }
+
+  // Steps through the current batch in the visitor's filter and sort order. The
+  // dialog passes the target index; at a batch edge it loads the next or previous
+  // batch and opens the record just past the edge. It never wraps past the first
+  // or last match.
+  function stepToRecord(target) {
+    const index = recordView.getState().recordIndex;
+    if (index === null) return;
+    if (target >= 0 && target < currentWindowRecords.length) {
+      openFrame(target);
+      return;
+    }
+    const direction = target > index ? 1 : -1;
+    const batch = result?.batch;
+    if (!source || !batch || !batch.total) return;
+    const number = batch.number + direction;
+    if (number < 1 || number > batch.total) return;
+    api.setQuery({ ...queryState, batch: number }, { step: direction > 0 ? 'first' : 'last' });
   }
 
   function cycleFrame(direction) {
@@ -292,7 +331,7 @@ export async function mountExhibit(rootEl, options) {
     const current = selectedFrame === null ? (direction > 0 ? -1 : 0) : selectedFrame;
     selectedFrame = (current + direction + count) % count;
     room.moveToFrame(selectedFrame);
-    return text(options.builder.name(currentWindowRecords[selectedFrame])) || 'Name withheld';
+    return text(options.builder.name(currentWindowRecords[selectedFrame]));
   }
 
   function openSelectedFrame(trigger) {
@@ -307,7 +346,7 @@ export async function mountExhibit(rootEl, options) {
       const item = document.createElement('li');
       item.className = 'jdv-fallback-item';
       const name = document.createElement('strong');
-      name.textContent = text(options.builder.name(record)) || 'Name withheld';
+      name.textContent = text(options.builder.name(record));
       item.appendChild(name);
       const details = document.createElement('span');
       const values = (options.builder.plaqueFields(record) || [])
@@ -428,7 +467,7 @@ export async function mountExhibit(rootEl, options) {
       }
       return api.getState();
     },
-    async setQuery(state) {
+    async setQuery(state, { step = null } = {}) {
       if (!source) throw new Error('This exhibit has no query source.');
       const id = ++requestId;
       request?.abort();
@@ -444,7 +483,7 @@ export async function mountExhibit(rootEl, options) {
         currentWindow = { id: text(loaded.id ?? loaded.windowId ?? loaded.window_id ?? loaded.batch?.id ?? loaded.label), label: text(loaded.label) };
         rootEl.dataset.windowId = currentWindow.id;
         rootEl.dataset.objectCount = '0';
-        recordView.close();
+        if (!step) recordView.close();
         room?.clearWindow();
         selectedFrame = currentWindowRecords.length ? 0 : null;
         noDateCount = 0;
@@ -470,6 +509,9 @@ export async function mountExhibit(rootEl, options) {
           } catch {
             showFallback('The 3D room could not be built on this device. Showing the record list.');
           }
+        }
+        if (step && recordView.getState().open && currentWindowRecords.length > 0) {
+          openFrame(step === 'first' ? 0 : currentWindowRecords.length - 1);
         }
         return true;
       } catch (error) {

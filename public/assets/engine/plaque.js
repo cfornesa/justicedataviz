@@ -1,4 +1,7 @@
 import { createPill, createPillRow } from '../design/overlay.js?v=1.3.0';
+import { PROFILE_IMAGES } from './textures.js';
+
+const DEFAULT_IMAGE_NOTE = 'Default image. No photo is shown for this person.';
 
 function safeHttpUrl(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return '';
@@ -13,6 +16,11 @@ function safeHttpUrl(raw) {
 function text(value) {
   if (value === null || value === undefined) return '';
   return String(value).trim();
+}
+
+function profileUrl(variant) {
+  if (variant === 'male' || variant === 'female') return PROFILE_IMAGES[variant];
+  return PROFILE_IMAGES.unidentified;
 }
 
 export function createRecordView(root, owner, { onNavigate } = {}) {
@@ -42,6 +50,10 @@ export function createRecordView(root, owner, { onNavigate } = {}) {
   const photoSlot = document.createElement('div');
   photoSlot.className = 'jdv-record-photo';
 
+  const imageNote = document.createElement('p');
+  imageNote.className = 'jdv-record-imagenote';
+  imageNote.hidden = true;
+
   const name = document.createElement('h2');
   name.className = 'jdv-record-name';
 
@@ -58,7 +70,7 @@ export function createRecordView(root, owner, { onNavigate } = {}) {
 
   const note = document.createElement('p');
   note.className = 'jdv-record-note';
-  body.append(photoSlot, name, fields, storyWrap, note);
+  body.append(photoSlot, imageNote, name, fields, storyWrap, note);
   card.append(header, body);
   layer.appendChild(card);
   root.appendChild(layer);
@@ -79,10 +91,47 @@ export function createRecordView(root, owner, { onNavigate } = {}) {
     if (recordIndex !== null && typeof onNavigate === 'function') onNavigate(recordIndex + 1);
   });
 
-  function fill(record, index, total, builder) {
+  function focusables() {
+    return Array.from(layer.querySelectorAll('button:not([disabled]), a[href]'));
+  }
+
+  // While the record view is open, Tab stays inside the dialog, and Arrow Left and
+  // Right step through the records without moving the camera.
+  layer.addEventListener('keydown', (event) => {
+    if (!owner.isOpen(registration)) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (!previous.disabled) previous.click();
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (!next.disabled) next.click();
+    } else if (event.key === 'Tab') {
+      const items = focusables();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!layer.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus({ preventScroll: true });
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  function fill(record, index, display, builder) {
     recordIndex = index;
-    name.textContent = text(builder.name(record)) || 'Name withheld';
+    name.textContent = text(builder.name(record));
     photoSlot.replaceChildren();
+    imageNote.hidden = true;
     fields.replaceChildren();
 
     for (const row of builder.plaqueFields(record) || []) {
@@ -106,26 +155,44 @@ export function createRecordView(root, owner, { onNavigate } = {}) {
     note.hidden = plaqueNote === '';
     note.textContent = plaqueNote;
 
-    position.textContent = total > 0 ? `Record ${index + 1} of ${total}` : '';
-    previous.disabled = index <= 0;
-    next.disabled = index >= total - 1;
+    position.textContent = display.total > 0 ? `Record ${display.position} of ${display.total}` : '';
+    previous.disabled = display.position <= 1;
+    next.disabled = display.position >= display.total;
+
+    // Filling a record can hide the focused element (the story link) or disable the
+    // focused step button; keep focus inside the dialog when that happens.
+    if (owner.isOpen(registration) && !layer.contains(document.activeElement)) {
+      closeButton.focus({ preventScroll: true });
+    }
   }
 
   return {
     registration,
-    open(record, index, total, builder, { trigger } = {}) {
-      fill(record, index, total, builder);
+    open(record, index, display, builder, { trigger } = {}) {
+      fill(record, index, display, builder);
       owner.open(registration, { trigger });
     },
-    show(record, index, total, builder) {
-      fill(record, index, total, builder);
+    show(record, index, display, builder) {
+      fill(record, index, display, builder);
     },
     setPhoto(image, altText) {
+      imageNote.hidden = true;
       photoSlot.replaceChildren();
       if (!image || recordIndex === null) return;
       image.className = 'jdv-record-image';
       image.alt = text(altText);
       image.referrerPolicy = 'no-referrer';
+      photoSlot.appendChild(image);
+    },
+    setDefaultImage(variant) {
+      imageNote.hidden = false;
+      imageNote.textContent = DEFAULT_IMAGE_NOTE;
+      photoSlot.replaceChildren();
+      if (recordIndex === null) return;
+      const image = document.createElement('img');
+      image.className = 'jdv-record-image';
+      image.alt = DEFAULT_IMAGE_NOTE;
+      image.src = profileUrl(variant);
       photoSlot.appendChild(image);
     },
     close() {

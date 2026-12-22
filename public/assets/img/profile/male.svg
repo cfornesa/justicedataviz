@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Default male silhouette</title>
+  <circle cx="256" cy="150" r="70" fill="#64748b"/>
+  <path d="M256 258c-86 0-156 70-156 156v18c0 12 10 22 22 22h268c12 0 22-10 22-22v-18c0-86-70-156-156-156z" fill="#64748b"/>
+</svg>

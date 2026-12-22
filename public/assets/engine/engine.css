@@ -110,6 +110,12 @@
   pointer-events: auto;
 }
 
+.jdv-engine .jdv-record-imagenote {
+  margin: 0.6rem 0 0;
+  color: var(--jdv-color-text-muted, rgba(255, 255, 255, 0.82));
+  font-size: 0.75rem;
+}
+
 .jdv-loading {
   position: absolute;
   inset: 50% auto auto 50%;
