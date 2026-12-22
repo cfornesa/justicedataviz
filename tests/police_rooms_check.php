@@ -125,7 +125,19 @@ if (!src.includes(imp)) throw Error('engine version');
 src = src.replace(imp, 'await loadEngine()');
 const entries = JSON.parse(process.argv[2]).records;
 class Element {
-  constructor() { this.dataset = {}; this.children = []; this.value = ''; this.textContent = ''; }
+  constructor() {
+    this.dataset = {}; this.children = []; this.value = ''; this.textContent = '';
+    this.attributes = new Map(); this.listeners = new Map();
+    this.style = { properties:new Map(), setProperty(name, value) { this.properties.set(name, value); } };
+  }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name) { this.attributes.delete(name); }
+  hasAttribute(name) { return this.attributes.has(name); }
+  addEventListener(type, listener) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(listener);
+  }
   append(...items) { this.children.push(...items); }
   appendChild(item) { this.append(item); return item; }
   replaceChildren(...items) { this.children = items; }
@@ -137,12 +149,18 @@ async function run(search, expected, message) {
   const node = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
   const root = node('root');
   root.dataset.slug = 'police-murders';
-  root.querySelector = () => node('plain');
+  root.querySelector = selector => node(selector);
+  const documentListeners = new Map();
   const document = {getElementById:id => id === 'exhibit-root' ? root : node(id),
-    createElement:() => new Element(), createTextNode:t => t};
+    createElement:() => new Element(), createTextNode:t => t,
+    addEventListener(type, listener) {
+      if (!documentListeners.has(type)) documentListeners.set(type, []);
+      documentListeners.get(type).push(listener);
+    }};
   const calls = [];
   const weeks = entries.map(e => e.week_start);
   let mounted = false;
+  let initialState;
   const orderedWeeks = [...weeks].sort();
   const newestEnd = new Date(orderedWeeks[orderedWeeks.length - 1] + 'T00:00:00Z');
   newestEnd.setUTCDate(newestEnd.getUTCDate() + 6);
@@ -162,14 +180,16 @@ async function run(search, expected, message) {
     loadEngine:async () => ({mountExhibit:async (_root, options) => {
       mounted = true;
       if (!options.source?.load) throw Error('source missing');
-      await options.source.load(options.source.initialState);
+      initialState = options.source.initialState;
+      if (initialState !== null) await options.source.load(initialState);
       return {setQuery:options.source.load};
     }})};
   await vm.runInNewContext('(async () => {' + src + '})()', context);
   if (message) {
-    if (mounted || node('pm-room-state').textContent !== message) throw Error('invalid room ' + search);
+    if (!mounted || initialState !== null || calls.length !== 1 || !calls[0].searchParams.has('meta') ||
+        root.querySelector('[data-pm-notice]').textContent !== message) throw Error('invalid room ' + search);
   } else if (search === '') {
-    if (!mounted || calls.length !== 1 || !calls[0].searchParams.has('meta'))
+    if (!mounted || initialState !== null || calls.length !== 1 || !calls[0].searchParams.has('meta'))
       throw Error('bare page ' + calls.join(','));
   } else {
     const query = calls[1]?.searchParams;
