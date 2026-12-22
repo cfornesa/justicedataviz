@@ -22,8 +22,20 @@ function edit_command(array $args, ?array $env = null): string
 }
 
 $root = dirname(__DIR__);
-$outside = array_filter(explode("\n", trim(edit_command(['git', 'diff', '--name-only', 'main', '--', 'public/index.php', 'lib/']))),
+$outside = array_filter(explode("\n", trim(edit_command(['git', 'diff', '--name-only', 'main', '--', 'public/index.php', 'lib/', ':!lib/query/police-murders.php']))),
     static fn($p) => $p !== '' && !str_starts_with($p, 'lib/admin/'));
+$queryBase = edit_command(['git', 'show', '7e209970a12b7f26577578bbec1ddee5d6f9894a:lib/query/police-murders.php']);
+$oldQueryRule = <<<'RULE'
+    $literal = $field === 'name' ? 'Name withheld by police' : ($field === 'race' ? 'Unknown race' : null);
+    return $literal !== null && ($value === '' || $value === $literal) ? 'Withheld/Unknown' : $value;
+RULE;
+$newQueryRule = <<<'RULE'
+    $literals = $field === 'name' ? ['Name withheld by police', 'Name withheld by polce'] : ($field === 'race' ? ['Unknown race'] : null);
+    return $literals !== null && ($value === '' || in_array($value, $literals, true)) ? 'Withheld/Unknown' : $value;
+RULE;
+$queryBase = str_replace($oldQueryRule, $newQueryRule, $queryBase, $ruleCount);
+edit_check($ruleCount === 1, 'E9 query rule base');
+if ($queryBase !== file_get_contents($root . '/lib/query/police-murders.php')) $outside[] = 'lib/query/police-murders.php';
 edit_check(!$outside, 'E9 public changes: ' . implode(', ', $outside));
 echo "E9 PASS\n";
 

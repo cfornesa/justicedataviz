@@ -123,8 +123,8 @@ function jdv_police_age($age): ?int
 // for race. Any other value is itself; other fields pass through unchanged.
 function jdv_police_label(string $field, string $value): string
 {
-    $literal = $field === 'name' ? 'Name withheld by police' : ($field === 'race' ? 'Unknown race' : null);
-    return $literal !== null && ($value === '' || $value === $literal) ? 'Withheld/Unknown' : $value;
+    $literals = $field === 'name' ? ['Name withheld by police', 'Name withheld by polce'] : ($field === 'race' ? ['Unknown race'] : null);
+    return $literals !== null && ($value === '' || in_array($value, $literals, true)) ? 'Withheld/Unknown' : $value;
 }
 
 // Name sort key: case-insensitive on the full source string; a withheld literal or

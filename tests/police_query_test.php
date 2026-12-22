@@ -1163,6 +1163,56 @@ function run_query_checks(): int
             $restore();
         }
 
+        // Owner ruling: plant the typo in a temporary approved week for display and sort proof.
+        $entry = array_values(array_filter($entries, static fn($e) => $e->week_start === '2026-08-24'))[0];
+        $weekPath = "$live/{$entry->file}";
+        $indexPath = "$live/police-rooms.json";
+        $indexBytes = file_get_contents($indexPath);
+        $weekBytes = file_get_contents($weekPath);
+        try {
+            $week = json_decode($weekBytes, false, 512, JSON_THROW_ON_ERROR);
+            foreach ($week->records as $record) {
+                if ($record->name === 'Name withheld by police') {
+                    $record->name = 'Name withheld by polce';
+                    break;
+                }
+            }
+            $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
+            $bytes = police_json($week);
+            file_put_contents($weekPath, $bytes);
+            $index = json_decode($indexBytes, false, 512, JSON_THROW_ON_ERROR);
+            foreach ($index->records as $record) {
+                if ($record->week_start === $entry->week_start) $record->sha256 = hash('sha256', $bytes);
+            }
+            file_put_contents($indexPath, police_json($index));
+            foreach (['name_asc', 'name_desc'] as $sort) {
+                $result = query_endpoint($live, ['from'=>'2026-08-24', 'to'=>'2026-08-30', 'sort'=>$sort]);
+                $rows = $result['records'];
+                for ($batch = 2; $batch <= $result['batch']['total']; $batch++) {
+                    $next = query_endpoint($live, ['from'=>'2026-08-24', 'to'=>'2026-08-30', 'sort'=>$sort, 'batch'=>$batch]);
+                    array_push($rows, ...$next['records']);
+                }
+                $seenTypo = false;
+                $tail = false;
+                $valid = true;
+                foreach ($rows as $row) {
+                    $withheld = in_array($row['name'], ['', 'Name withheld by police', 'Name withheld by polce'], true);
+                    if ($tail && !$withheld) $valid = false;
+                    if ($withheld) $tail = true;
+                    if ($row['name'] === 'Name withheld by polce') {
+                        $seenTypo = true;
+                        if ($row['name_label'] !== 'Withheld/Unknown') $valid = false;
+                    }
+                }
+                record_result("Typo sentinel: $sort", count($rows) === count($week->records) && $seenTypo && $valid
+                    && $rows[0]['name_label'] !== 'Withheld/Unknown',
+                    'Typo label is Withheld/Unknown and all withheld names sort last');
+            }
+        } finally {
+            file_put_contents($weekPath, $weekBytes);
+            file_put_contents($indexPath, $indexBytes);
+        }
+
         // FINISH
         // ========================================================================
 
