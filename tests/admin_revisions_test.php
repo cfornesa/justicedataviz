@@ -75,8 +75,8 @@ rev_reject(array_replace($body, ['source_url' => 'ftp://example.org']), '', 'sou
 rev_reject(array_replace($body, ['embed_theme_default' => 'auto']), '', 'embed_theme_default');
 $missing = str_replace('data-jdv-plain-link', '', $body['html']);
 rev_reject(array_replace($body, ['html' => $missing]), $body['html'], 'data-jdv-plain-link');
-rev_reject(array_replace($body, ['html' => str_replace('id="pm-filters"', '', $body['html'])]),
-    $body['html'], 'id=pm-filters');
+rev_reject(array_replace($body, ['html' => str_replace('data-pm-body', '', $body['html'])]),
+    $body['html'], 'data-pm-body');
 echo "V7 PASS\n";
 
 // V8 dry run must retain the original byte format and make no connection.

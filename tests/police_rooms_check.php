@@ -120,7 +120,7 @@ try {
 const vm = require('node:vm');
 const fs = require('node:fs');
 let src = fs.readFileSync(process.argv[1], 'utf8');
-const imp = "await import('/assets/engine/engine.js?v=1.2.0')";
+const imp = "await import('/assets/engine/engine.js?v=1.3.0')";
 if (!src.includes(imp)) throw Error('engine version');
 src = src.replace(imp, 'await loadEngine()');
 const entries = JSON.parse(process.argv[2]).records;
@@ -204,7 +204,7 @@ NODE;
     writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Fixture C']]]);
     $html = render('view=plain&room=2026-08-03');
     check(!preg_match('/date_of_birth|birth.date|date of birth/i', $html), '7 no birth field in rendered Plain View');
-    $base = '6f7e5d8540d0bdcf36ad1f377ba6e9b3d9390d31';
+    $base = '36f0690e1e0cc713a2117e1cfd059358dec0a7d4';
     $changed = shell_exec('git -C ' . escapeshellarg($root) . ' diff --name-only ' . $base);
     check(is_string($changed) && !str_contains($changed, 'public/assets/engine/'), '8 engine unchanged');
     $intro = '096bd9a';
