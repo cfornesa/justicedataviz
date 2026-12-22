@@ -1,4 +1,4 @@
-import { createCameraRig } from './camera.js';
+import { createCameraRig } from './camera.js?v=1.4.0';
 import { createTextureManager } from './textures.js';
 
 const objectTypes = new Map();
@@ -98,7 +98,7 @@ export function createRoom(THREE, stage, controls, callbacks) {
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute(
     'aria-label',
-    'Interactive exhibit room. Drag to look, tap to move, use arrow keys to navigate, bracket keys to select a frame, and Enter to open its plaque.',
+    'Interactive exhibit room. Drag to look, tap to move, use Up and Down to move and Left and Right to turn, bracket keys to select a frame, and Enter to open its plaque.',
   );
   stage.appendChild(renderer.domElement);
 
@@ -291,6 +291,9 @@ export function createRoom(THREE, stage, controls, callbacks) {
     },
     getCameraState() {
       return rig.getState();
+    },
+    setZoom(value) {
+      rig.setZoom(value);
     },
     resetCamera: rig.reset,
     focusCanvas: rig.focusCanvas,

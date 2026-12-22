@@ -1,9 +1,9 @@
-import { createRoom, registerObjectType } from './room.js?v=1.2.0';
+import { createRoom, registerObjectType } from './room.js?v=1.4.0';
 import { createLens } from './lens.js?v=1.2.0';
 import { createRecordView } from './plaque.js?v=1.3.0';
 import { createCountWall } from './wall.js?v=1.2.0';
-import { createControls } from './controls.js?v=1.3.0';
-import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.3.0';
+import { createControls } from './controls.js?v=1.4.0';
+import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.4.0';
 import { getCapability } from '../design/capabilities.js?v=1.3.0';
 
 /**
@@ -47,19 +47,19 @@ import { getCapability } from '../design/capabilities.js?v=1.3.0';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.3.0';
+const ENGINE_VERSION = '1.4.0';
 const OBJECT_CAP = 300;
 
 const GUIDE_STEPS = [
   {
     icons: ['undo-2', 'redo-2'],
     title: 'Look around',
-    text: 'Drag the view to look around the room. You can also turn with the buttons at the mid-left edge.',
+    text: 'Drag the view to look around. Hold the Turn buttons, or press the Left and Right arrow keys, to turn all the way around.',
   },
   {
     icons: ['arrow-up'],
     title: 'Move through the room',
-    text: 'Tap the floor to walk there, press the up and down arrows, or use the movement buttons at the mid-left edge.',
+    text: 'Tap the floor to walk there. Hold the movement buttons or the Up and Down arrow keys to keep moving; Float changes height.',
   },
   {
     icons: ['chevron-left', 'chevron-right'],
@@ -367,7 +367,7 @@ export async function mountExhibit(rootEl, options) {
         windowTotal: currentWindowRecords.length,
         allTimeTotal,
         noDateCount,
-        camera: room ? room.getCameraState() : { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
+        camera: room ? room.getCameraState() : { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, height: 0, zoom: 1 },
         plaque: recordView.getState(),
         ...(room ? room.getImageStats() : { imagesRequested: 0, imagesLoaded: 0, imagesFailed: 0 }),
         drawCalls: room ? room.getDrawCalls() : 0,
@@ -512,7 +512,18 @@ export async function mountExhibit(rootEl, options) {
       help: null,
     },
     cluster: {
-      move: { forward: true, back: true, turnLeft: true, turnRight: true, reset: true },
+      move: {
+        forward: true,
+        left: true,
+        right: true,
+        back: true,
+        floatUp: true,
+        floatDown: true,
+        turnLeft: true,
+        turnRight: true,
+        reset: true,
+      },
+      zoom: (value) => room?.setZoom(value),
     },
   });
   if (surface.buttons.help) owner.bindTrigger(surface.buttons.help, guide.registration, { popup: 'dialog' });
@@ -523,9 +534,14 @@ export async function mountExhibit(rootEl, options) {
       room = createRoom(THREE, ui.stage, {
         forward: surface.clusterButtons.forward ?? null,
         back: surface.clusterButtons.back ?? null,
-        left: surface.clusterButtons.turnLeft ?? null,
-        right: surface.clusterButtons.turnRight ?? null,
+        left: surface.clusterButtons.left ?? null,
+        right: surface.clusterButtons.right ?? null,
+        floatUp: surface.clusterButtons.floatUp ?? null,
+        floatDown: surface.clusterButtons.floatDown ?? null,
+        turnLeft: surface.clusterButtons.turnLeft ?? null,
+        turnRight: surface.clusterButtons.turnRight ?? null,
         reset: surface.clusterButtons.reset ?? null,
+        zoom: surface.zoom ?? null,
       }, {
         onFrame: (index) => openFrame(index, { trigger: room?.canvas ?? null }),
         onFloor() {

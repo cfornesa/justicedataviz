@@ -1,5 +1,5 @@
-import { createPanel, createToast } from '../design/overlay.js?v=1.3.0';
-import { iconMarkup } from '../design/icons.js?v=1.3.0';
+import { createPanel, createToast } from '../design/overlay.js?v=1.4.0';
+import { iconMarkup } from '../design/icons.js?v=1.4.0';
 
 let controlSequence = 0;
 
@@ -113,8 +113,8 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
   const captureSupported = typeof HTMLCanvasElement.prototype.toBlob === 'function'
     && 'download' in HTMLAnchorElement.prototype
     && typeof URL.createObjectURL === 'function';
-  const fullscreenSupported = config.fullscreen === true
-    && document.fullscreenEnabled === true
+  const fullscreenConfigured = config.fullscreen === true;
+  const fullscreenApiAvailable = document.fullscreenEnabled === true
     && typeof fullscreenTarget.requestFullscreen === 'function'
     && typeof document.exitFullscreen === 'function';
   const expandConfig = entry?.buttons?.expand && typeof entry.buttons.expand === 'object'
@@ -177,6 +177,8 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
   let fallback = false;
   let capturing = false;
   let disposed = false;
+  let fullscreenFallback = false;
+  let bodyOverflow = '';
   const listeners = [];
   function listen(target, type, handler, options) {
     if (!target) return;
@@ -202,7 +204,7 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
       screenshotButton.hidden = !screenshotConfigured || !captureSupported || !roomAvailable;
     }
     if (downloadButton) downloadButton.hidden = downloads.length === 0;
-    if (expandButton) expandButton.hidden = !fullscreenSupported || !roomAvailable;
+    if (expandButton) expandButton.hidden = !fullscreenConfigured || !roomAvailable;
     if (groups?.left) {
       const leftHidden = (!screenshotButton || screenshotButton.hidden)
         && (!downloadButton || downloadButton.hidden);
@@ -295,27 +297,76 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
     }
   }
 
+  function syncFullscreenState() {
+    const active = fullscreenFallback || document.fullscreenElement === fullscreenTarget;
+    fullscreenTarget.classList.toggle('jdv-fullscreen-active', active);
+    if (expandButton) {
+      expandButton.setAttribute('aria-expanded', String(active));
+      setExpandedIcon(active);
+    }
+    hooks.onFullscreenChange();
+  }
+
+  function enterFullscreenFallback() {
+    if (fullscreenFallback) return;
+    fullscreenFallback = true;
+    bodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    fullscreenTarget.classList.add('jdv-fullscreen-fallback');
+    syncFullscreenState();
+    announce('Expanded view entered.');
+  }
+
+  function exitFullscreenFallback() {
+    if (!fullscreenFallback) return;
+    fullscreenFallback = false;
+    fullscreenTarget.classList.remove('jdv-fullscreen-fallback');
+    document.body.style.overflow = bodyOverflow;
+    syncFullscreenState();
+    announce('Expanded view exited.');
+  }
+
   async function toggleFullscreen() {
+    if (fullscreenFallback) {
+      exitFullscreenFallback();
+      return;
+    }
     try {
       if (document.fullscreenElement === fullscreenTarget) {
         await document.exitFullscreen();
+        syncFullscreenState();
+      } else if (fullscreenApiAvailable) {
+        try {
+          await fullscreenTarget.requestFullscreen();
+          syncFullscreenState();
+        } catch {
+          enterFullscreenFallback();
+        }
       } else {
-        await fullscreenTarget.requestFullscreen();
+        enterFullscreenFallback();
       }
     } catch (error) {
       announce(`Fullscreen failed: ${error.message}`);
     }
   }
 
-  listen(expandButton, 'click', () => toggleFullscreen());
   listen(document, 'fullscreenchange', () => {
+    if (fullscreenFallback) return;
     const active = document.fullscreenElement === fullscreenTarget;
-    if (expandButton) {
-      expandButton.setAttribute('aria-expanded', String(active));
-      setExpandedIcon(active);
-    }
-    hooks.onFullscreenChange();
+    syncFullscreenState();
     announce(active ? 'Fullscreen entered.' : 'Fullscreen exited.');
+  });
+  listen(document, 'keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (fullscreenFallback) {
+      event.preventDefault();
+      exitFullscreenFallback();
+    } else if (document.fullscreenElement === fullscreenTarget) {
+      event.preventDefault();
+      document.exitFullscreen()
+        .then(syncFullscreenState)
+        .catch((error) => announce(`Fullscreen failed: ${error.message}`));
+    }
   });
 
   if (hooks.canvas) {
@@ -335,6 +386,7 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
     });
   }
 
+  syncFullscreenState();
   updateVisibility();
   return {
     announce,
@@ -371,6 +423,8 @@ export function createControls({ shell, owner, groups, buttons, entry, fullscree
       if (disposed) return;
       disposed = true;
       for (const remove of listeners) remove();
+      if (fullscreenFallback) document.body.style.overflow = bodyOverflow;
+      fullscreenTarget.classList.remove('jdv-fullscreen-fallback', 'jdv-fullscreen-active');
     },
   };
 }

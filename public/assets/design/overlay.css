@@ -137,6 +137,14 @@
 
 .jdv-overlay-cluster .jdv-overlay-button {
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.jdv-overlay-cluster .jdv-overlay-button[data-jdv-held="true"] {
+  background: var(--jdv-color-surface-button-hover);
+  border-color: var(--jdv-color-border-strong);
 }
 
 .jdv-overlay-zoom {

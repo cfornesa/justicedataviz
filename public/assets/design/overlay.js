@@ -1,4 +1,4 @@
-import { iconMarkup } from './icons.js?v=1.3.0';
+import { iconMarkup } from './icons.js?v=1.4.0';
 
 export function createDialogOwner(root) {
   let current = null;
@@ -210,7 +210,7 @@ export function createSwitchRow({ label, checked = false, onToggle = null }) {
   } };
 }
 
-export function createZoomControl({ value = 50, onInput = null }) {
+export function createZoomControl({ value = 50, step = 5, onInput = null }) {
   const wrap = document.createElement('div');
   wrap.className = 'jdv-overlay-zoom';
   const icon = document.createElement('span');
@@ -224,6 +224,7 @@ export function createZoomControl({ value = 50, onInput = null }) {
   slider.className = 'jdv-zoom-slider';
   slider.min = '0';
   slider.max = '100';
+  slider.step = String(step);
   slider.value = String(value);
   slider.setAttribute('aria-label', 'Zoom');
   slider.addEventListener('input', () => {
@@ -233,6 +234,7 @@ export function createZoomControl({ value = 50, onInput = null }) {
   wrap.append(icon, slot);
   return {
     element: wrap,
+    input: slider,
     setValue(next) {
       slider.value = String(next);
     },
