@@ -143,7 +143,11 @@ async function run(search, expected, message) {
   const calls = [];
   const weeks = entries.map(e => e.week_start);
   let mounted = false;
-  const meta = {approved_weeks:weeks, approved_months:[...new Set(weeks.map(w => w.slice(0,7)))],
+  const orderedWeeks = [...weeks].sort();
+  const newestEnd = new Date(orderedWeeks[orderedWeeks.length - 1] + 'T00:00:00Z');
+  newestEnd.setUTCDate(newestEnd.getUTCDate() + 6);
+  const meta = {coverage:{start:orderedWeeks[0], end:newestEnd.toISOString().slice(0,10)},
+    approved_weeks:weeks, approved_months:[...new Set(weeks.map(w => w.slice(0,7)))],
     facets:{race:[{value:'Unknown race',count:2}],gender:[],state:[]}, store_version:'abc'};
   const location = {search, origin:'https://fixture.test', href:'https://fixture.test/police-murders' + search};
   const context = {document, window:{location,history:{replaceState(){}}}, URL, URLSearchParams,
@@ -164,6 +168,9 @@ async function run(search, expected, message) {
   await vm.runInNewContext('(async () => {' + src + '})()', context);
   if (message) {
     if (mounted || node('pm-room-state').textContent !== message) throw Error('invalid room ' + search);
+  } else if (search === '') {
+    if (!mounted || calls.length !== 1 || !calls[0].searchParams.has('meta'))
+      throw Error('bare page ' + calls.join(','));
   } else {
     const query = calls[1]?.searchParams;
     if (!mounted || calls.length !== 2 || query.get('from') !== expected[0] ||
@@ -172,7 +179,7 @@ async function run(search, expected, message) {
   }
 }
 (async () => {
-  await run('', ['2026-09-07','2026-09-13']);
+  await run('');
   await run('?room=2026-08-03', ['2026-08-03','2026-08-09']);
   for (const value of ['2026-08-10','../x','2026-8-1','<script>'])
     await run('?room=' + encodeURIComponent(value), null, 'This room is not approved or does not exist');
