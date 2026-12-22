@@ -81,20 +81,28 @@ try {
     $q->execute(['police-murders', $sha]);
     $db->exec("INSERT INTO admin_publishes VALUES (1, 'police-murders', 1)");
 
-    // Plant a real, valid Police week and its approved index.
+    // Plant candidate pulls built by the real 7B builder from the committed week.
+    $fields = ['name','age','race','gender','image_url','date','city','state','officers','article_url'];
     $weekData = jdv_json(file_get_contents("$root/public/data/police-latest-week.json"));
-    foreach ($weekData->records as $record) unset($record->image_cached);
-    $weekData->content_sha256 = jdv_police_hash($weekData->coverage, $weekData->records);
     $week = $weekData->coverage->start;
-    $weekFile = "$pending/police-week-$week.json";
-    file_put_contents($weekFile, police_json($weekData));
+    $writeCsv = static function (string $path, object $data) use ($fields): void {
+        $fh = fopen($path, 'w');
+        fputcsv($fh, $fields, ',', '"', '');
+        foreach ($data->records as $record)
+            fputcsv($fh, array_map(static fn($f) => (string)($record->$f ?? ''), $fields), ',', '"', '');
+        fclose($fh);
+    };
+    $writeCsv("$tmp/police-cards.csv", $weekData);
+    $build = jdv_build_police_data("$tmp/police-cards.csv", "$live/police-latest-week.json", $pending);
     cards_check(jdv_admin_police_counts($live, $pending)['pending'] === 1, 'C5 no entry');
-    police_approve($week, $live, $pending, [], false, static function () {});
-    cards_check(jdv_admin_police_counts($live, $pending)['pending'] === 0, 'C5 same hash');
+    police_approve_pull($build['pull_id'], $live, $pending, false, static function () {});
+    $counts = jdv_admin_police_counts($live, $pending);
+    cards_check($counts === ['pending'=>0,'invalid'=>0,'approved'=>1,'newest'=>$week], 'C5 approved pull');
     $weekData->records[0]->city .= ' fixture';
-    $weekData->content_sha256 = jdv_police_hash($weekData->coverage, $weekData->records);
-    file_put_contents($weekFile, police_json($weekData));
-    file_put_contents("$pending/police-week-invalid.json", '{');
+    $writeCsv("$tmp/police-cards2.csv", $weekData);
+    jdv_build_police_data("$tmp/police-cards2.csv", "$live/police-latest-week.json", $pending);
+    mkdir("$pending/pulls/pull-" . str_repeat('a', 16), 0700, true);
+    file_put_contents("$pending/pulls/pull-aaaaaaaaaaaaaaaa/index.json", '{');
     $counts = jdv_admin_police_counts($live, $pending);
     cards_check($counts === ['pending'=>2,'invalid'=>1,'approved'=>1,'newest'=>$week], 'C5 changed and invalid');
     echo "C5 PASS\n";

@@ -35,26 +35,26 @@ function jdv_admin_card_status(string $dir, string $slug): array|string
     }
 }
 
-/** Read the same index and pending files used by the approval command. */
+/** Read the same index and candidate pulls the approval gate reads. */
 function jdv_admin_police_counts(string $live, string $pending): array
 {
     $index = @police_index($live);
-    $entries = [];
-    foreach ($index->records ?? [] as $entry) $entries[$entry->week_start] = $entry->pull_sha256;
+    $approved = [];
+    foreach ($index->records ?? [] as $entry) $approved[$entry->week_start] = $entry->pull_sha256;
     $count = 0;
     $invalid = 0;
-    foreach (glob($pending . '/police-week-*.json') ?: [] as $path) {
-        $week = substr(basename($path), strlen('police-week-'), -5);
+    foreach (glob($pending . '/pulls/pull-*', GLOB_ONLYDIR) ?: [] as $dir) {
         try {
-            $data = @police_read_week($pending, $week);
-            if (!isset($entries[$week]) || $entries[$week] !== $data->content_sha256) $count++;
+            $pull = police_pull_summary($pending, basename($dir));
+            if ($pull['map'] && $pull['map'] === $approved) continue;
+            $count++;
         } catch (Throwable) {
             $count++;
             $invalid++;
         }
     }
-    return ['pending'=>$count, 'invalid'=>$invalid, 'approved'=>count($entries),
-        'newest'=>$entries ? max(array_keys($entries)) : null];
+    return ['pending'=>$count, 'invalid'=>$invalid, 'approved'=>count($approved),
+        'newest'=>$approved ? max(array_keys($approved)) : null];
 }
 
 /** Only SELECTs are issued. Latest publish points at the canonical revision. */

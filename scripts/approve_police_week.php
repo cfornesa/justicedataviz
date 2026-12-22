@@ -47,177 +47,614 @@ function police_index(string $live): ?object
     return $o;
 }
 
-function police_name_guard(string $file): void
+function police_record_key(object $record): string
 {
-    if (!preg_match('/^police-(latest-week|week-\d{4}-\d{2}-\d{2})\.json$/D', $file))
-        throw new RuntimeException('Refused Police target');
+    return hash('sha256', implode("\n", [
+        (string)$record->name, (string)$record->date, (string)$record->city,
+        (string)$record->state, (string)($record->article_url ?? ''),
+    ]));
 }
 
-// Keep original bytes until the index is committed. Restore in reverse order on failure.
-function police_approve(string $week, string $live, string $pending, array $withhold, bool $dry, callable $update, ?callable $writer = null): string
+function police_record_label(object $record): string
 {
-    police_week($week);
+    $label = (string)$record->name . ' · ' . (string)$record->date . ' · ' . (string)$record->city;
+    if ((string)$record->state !== '') $label .= ', ' . (string)$record->state;
+    return mb_substr($label, 0, 200);
+}
+
+function police_pull_guard(string $pullId): void
+{
+    if (!is_string($pullId) || !preg_match('/^pull-[a-f0-9]{16}$/D', $pullId))
+        throw new RuntimeException('Refused Police pull id');
+}
+
+function police_current_gen(string $live): ?object
+{
+    $link = "$live/police-gens/current";
+    if (!is_link($link)) return null;
+    $gen = readlink($link);
+    if (!is_string($gen) || $gen === '' || str_contains($gen, '/') || str_contains($gen, '..'))
+        throw new RuntimeException('Invalid store pointer');
+    $publish = "$live/police-gens/$gen/publish.json";
+    if (!is_file($publish)) return null;
+    $o = jdv_json(file_get_contents($publish));
+    if (($o->schema ?? null) !== 'jdv-publish/1' || !is_string($o->pull_id ?? null)
+        || !preg_match('/^pull-[a-f0-9]{16}$/D', $o->pull_id)
+        || !is_string($o->withhold_sha256 ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $o->withhold_sha256)
+        || !is_string($o->published_at ?? null) || strtotime($o->published_at) === false)
+        throw new RuntimeException('Invalid publish record');
+    return (object)['gen'=>$gen, 'publish'=>$o];
+}
+
+function police_current_pull(string $live): ?string
+{
+    $current = police_current_gen($live);
+    return $current === null ? null : $current->publish->pull_id;
+}
+
+function police_withholds_path(string $pending): string
+{
+    return "$pending/withholds.json";
+}
+
+function police_withholds_read(string $pending): ?object
+{
+    $path = police_withholds_path($pending);
+    if (!is_file($path)) return null;
+    $o = jdv_json(file_get_contents($path));
+    if (($o->schema ?? null) !== 'jdv-withhold/1' || ($o->exhibit ?? null) !== 'police-murders'
+        || !is_array($o->entries ?? null)) throw new RuntimeException('Invalid withhold list');
+    return $o;
+}
+
+function police_withholds_entries(object $list): array
+{
+    $out = [];
+    foreach ($list->entries as $entry) {
+        if (!is_object($entry) || !in_array($entry->kind ?? null, ['record', 'photo'], true)
+            || !is_string($entry->key ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $entry->key)
+            || !is_string($entry->label ?? null) || $entry->label === '' || mb_strlen($entry->label) > 200
+            || !is_string($entry->added_at ?? null) || strtotime($entry->added_at) === false)
+            throw new RuntimeException('Invalid withhold entry');
+        $out[] = $entry;
+    }
+    return $out;
+}
+
+function police_withholds_write(string $pending, array $entries): object
+{
+    $list = (object)['schema'=>'jdv-withhold/1', 'exhibit'=>'police-murders',
+        'updated_at'=>jdv_now(), 'entries'=>array_values($entries)];
+    jdv_atomic(police_withholds_path($pending), police_json($list), static function ($o): void {
+        if (($o->schema ?? null) !== 'jdv-withhold/1' || ($o->exhibit ?? null) !== 'police-murders'
+            || !is_array($o->entries ?? null)) throw new RuntimeException('Invalid withhold list');
+        foreach ($o->entries as $entry)
+            if (!in_array($entry->kind ?? null, ['record', 'photo'], true)
+                || !is_string($entry->key ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $entry->key))
+                throw new RuntimeException('Invalid withhold entry');
+    });
+    return $list;
+}
+
+function police_withholds_hash(array $entries): string
+{
+    $pairs = [];
+    foreach ($entries as $entry) $pairs[] = $entry->kind . ':' . $entry->key;
+    sort($pairs, SORT_STRING);
+    return hash('sha256', implode("\n", $pairs));
+}
+
+function police_withholds_seed(string $pending, string $live): object
+{
+    $existing = police_withholds_read($pending);
+    if ($existing !== null) return $existing;
+    $entries = [];
+    $seen = [];
+    $index = police_index($live);
+    if ($index !== null) {
+        foreach ($index->records as $entry) {
+            if (($entry->photos_withheld ?? 0) < 1) continue;
+            $path = "$live/{$entry->file}";
+            if (!is_file($path) || hash_file('sha256', $path) !== $entry->sha256)
+                throw new RuntimeException('Approved room integrity failed');
+            $week = jdv_json(file_get_contents($path));
+            $original = null;
+            $pendingWeek = "$pending/police-week-{$entry->week_start}.json";
+            if (is_file($pendingWeek)) {
+                try {
+                    $candidate = police_read_week($pending, $entry->week_start);
+                    if ($candidate->content_sha256 === $entry->pull_sha256) $original = $candidate;
+                } catch (Throwable) {
+                    $original = null;
+                }
+            }
+            foreach ($week->records as $record) {
+                if (property_exists($record, 'image_cached') || (string)($record->image_url ?? '') !== '') continue;
+                $key = police_record_key($record);
+                if ($original !== null) {
+                    $hadPhoto = false;
+                    foreach ($original->records as $source)
+                        if (police_record_key($source) === $key) $hadPhoto = police_photo_name($source) !== null;
+                    if (!$hadPhoto) continue;
+                }
+                if (isset($seen['photo:' . $key])) continue;
+                $seen['photo:' . $key] = true;
+                $entries[] = (object)['kind'=>'photo', 'key'=>$key,
+                    'label'=>police_record_label($record), 'added_at'=>jdv_now()];
+            }
+        }
+    }
+    return police_withholds_write($pending, $entries);
+}
+
+function police_pull_read(string $pending, string $pullId): array
+{
+    police_pull_guard($pullId);
+    $dir = "$pending/pulls/$pullId";
+    if (!is_dir($dir)) throw new RuntimeException('Candidate pull missing');
+    $manifest = jdv_json(file_get_contents("$dir/manifest.json"));
+    $index = jdv_json(file_get_contents("$dir/index.json"));
+    if (($manifest->schema ?? null) !== 'jdv-pull-manifest/1' || ($index->schema ?? null) !== 'jdv-pull-index/1'
+        || ($manifest->pull_id ?? null) !== $pullId || ($index->pull_id ?? null) !== $pullId
+        || ($manifest->exhibit ?? null) !== 'police-murders' || ($index->exhibit ?? null) !== 'police-murders'
+        || !is_array($index->records ?? null) || !$index->records)
+        throw new RuntimeException('Invalid pull identity');
+    $spec = jdv_shape('police-murders');
+    $weeks = [];
+    $keys = [];
+    $rows = 0;
+    $last = null;
+    foreach ($index->records as $entry) {
+        if (!jdv_date($entry->week_start ?? null) || !jdv_date($entry->week_end ?? null)
+            || ($entry->file ?? null) !== 'police-week-' . $entry->week_start . '.json'
+            || ($last !== null && $entry->week_start >= $last))
+            throw new RuntimeException('Invalid pull index entry');
+        $last = $entry->week_start;
+        $path = "$dir/{$entry->file}";
+        if (!is_file($path) || hash_file('sha256', $path) !== $entry->sha256)
+            throw new RuntimeException('Pull index hash mismatch');
+        $week = jdv_json(file_get_contents($path));
+        jdv_validate($week, 'police-murders', $spec, $week->updated ?? '');
+        if (!is_int($entry->count) || count($week->records) !== $entry->count
+            || ($week->content_sha256 ?? null) !== $entry->pull_sha256
+            || ($week->content_sha256 ?? null) !== jdv_police_hash($week->coverage, $week->records))
+            throw new RuntimeException('Pull week mismatch');
+        foreach ($week->records as $record) {
+            $name = police_photo_name($record);
+            if ($name !== null && !is_file("$pending/img/$name")) throw new RuntimeException('Pending photo missing');
+            $keys[police_record_key($record)] = true;
+            $rows++;
+        }
+        $weeks[$entry->week_start] = $week;
+    }
+    $files = (array)$manifest->files;
+    if (!isset($files['index.json']) || count($files) !== count($index->records) + 1)
+        throw new RuntimeException('Invalid manifest file list');
+    foreach ($files as $name => $hash) {
+        if (!is_string($name) || !preg_match('/^(?:police-week-\d{4}-\d{2}-\d{2}|index)\.json$/D', $name)
+            || !is_string($hash) || !is_file("$dir/$name") || hash_file('sha256', "$dir/$name") !== $hash)
+            throw new RuntimeException('Manifest hash mismatch');
+    }
+    if (($manifest->counts->records ?? null) !== $index->totals->records
+        || $manifest->counts->records !== $rows
+        || ($manifest->counts->weeks ?? null) !== count($index->records)
+        || $manifest->counts->weeks !== $index->totals->weeks
+        || $manifest->counts->records !== array_sum(array_column($index->records, 'count')))
+        throw new RuntimeException('Manifest counts mismatch');
+    return [
+        'pull_id'=>$pullId, 'dir'=>$dir, 'manifest'=>$manifest, 'index'=>$index,
+        'weeks'=>$weeks, 'rows'=>$rows, 'duplicates'=>$rows - count($keys),
+        'records'=>$manifest->counts->records, 'undated'=>$manifest->counts->undated,
+        'weeks_count'=>count($index->records),
+        'coverage_start'=>$manifest->coverage->start, 'coverage_end'=>$manifest->coverage->end,
+        'diff'=>$manifest->diff, 'photos'=>$manifest->photos->count,
+        'photos_fetched'=>$manifest->photos->fetched, 'photos_failed'=>$manifest->photos->failed,
+    ];
+}
+
+function police_pull_summary(string $pending, string $pullId): array
+{
+    police_pull_guard($pullId);
+    $dir = "$pending/pulls/$pullId";
+    if (!is_dir($dir)) throw new RuntimeException('Candidate pull missing');
+    $index = jdv_json(file_get_contents("$dir/index.json"));
+    if (($index->schema ?? null) !== 'jdv-pull-index/1' || ($index->pull_id ?? null) !== $pullId
+        || !is_array($index->records ?? null) || !$index->records)
+        throw new RuntimeException('Invalid pull index');
+    $map = [];
+    foreach ($index->records as $entry) {
+        if (!jdv_date($entry->week_start ?? null) || !is_string($entry->pull_sha256 ?? null))
+            throw new RuntimeException('Invalid pull index entry');
+        $map[$entry->week_start] = $entry->pull_sha256;
+    }
+    return ['pull_id'=>$pullId, 'weeks'=>count($index->records),
+        'records'=>(int)$index->totals->records, 'map'=>$map];
+}
+
+function police_store_migrate(string $live): void
+{
+    $gens = "$live/police-gens";
+    if (!is_dir($gens) && !@mkdir($gens, 0755, true) && !is_dir($gens))
+        throw new RuntimeException('Store generation directory unavailable');
+    $names = [];
+    foreach (['police-rooms.json', 'police-latest-week.json'] as $name)
+        if (is_file("$live/$name") && !is_link("$live/$name")) $names[] = $name;
+    foreach (glob("$live/police-week-*.json") ?: [] as $path)
+        if (!is_link($path)) $names[] = basename($path);
+    if (!is_link("$gens/current") && $names) {
+        $gen = 'gen-legacy-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(4));
+        if (!@mkdir("$gens/$gen", 0755, true) && !is_dir("$gens/$gen"))
+            throw new RuntimeException('Unable to stage legacy generation');
+        try {
+            foreach ($names as $name) {
+                if (!@copy("$live/$name", "$gens/$gen/$name")
+                    || hash_file('sha256', "$live/$name") !== hash_file('sha256', "$gens/$gen/$name"))
+                    throw new RuntimeException('Legacy generation copy failed');
+            }
+            $tmp = "$gens/.current-" . bin2hex(random_bytes(6));
+            if (!symlink($gen, $tmp) || !rename($tmp, "$gens/current"))
+                throw new RuntimeException('Unable to place store pointer');
+        } catch (Throwable $e) {
+            if (is_dir("$gens/$gen") && $gen !== basename((string)@readlink("$gens/current")))
+                jdv_police_remove_tree("$gens/$gen");
+            throw $e;
+        }
+    }
+    if (is_link("$gens/current")) {
+        $gen = readlink("$gens/current");
+        foreach ($names as $name) {
+            if (!is_file("$gens/$gen/$name")) continue;
+            $tmp = "$live/.link-" . bin2hex(random_bytes(6));
+            if (!symlink("police-gens/current/$name", $tmp) || !rename($tmp, "$live/$name"))
+                throw new RuntimeException('Unable to link store file');
+            if (hash_file('sha256', "$live/$name") !== hash_file('sha256', "$gens/$gen/$name"))
+                throw new RuntimeException('Legacy conversion changed bytes');
+        }
+    }
+}
+
+function police_store_clean(string $live, array $keepGens, array $keepNames, array $withheldPhotos): void
+{
+    foreach ($withheldPhotos as $name) {
+        $path = "$live/img/police/$name";
+        if (is_file($path) && !@unlink($path) && is_file($path))
+            throw new RuntimeException('Withheld photo removal failed');
+    }
+    foreach (glob("$live/police-week-*.json") ?: [] as $path)
+        if (!isset($keepNames[basename($path)])) @unlink($path);
+    $keep = array_fill_keys($keepGens, true);
+    foreach (glob("$live/police-gens/gen-*", GLOB_ONLYDIR) ?: [] as $dir)
+        if (!isset($keep[basename($dir)])) jdv_police_remove_tree($dir);
+    $referenced = [];
+    foreach ($keepGens as $gen) {
+        foreach (glob("$live/police-gens/$gen/police-week-*.json") ?: [] as $weekFile) {
+            try {
+                $week = jdv_json((string)@file_get_contents($weekFile));
+            } catch (Throwable) {
+                continue;
+            }
+            foreach ($week->records ?? [] as $record)
+                if (property_exists($record, 'image_cached') && is_string($record->image_cached))
+                    $referenced[basename($record->image_cached)] = true;
+        }
+    }
+    foreach (glob("$live/img/police/*") ?: [] as $path)
+        if (!isset($referenced[basename($path)])) @unlink($path);
+}
+
+function police_publish(string $live, string $pending, string $pullId, array $weeks, array $entries,
+    bool $dry, string $okMessage, callable $update, ?callable $writer = null): string
+{
+    if (!is_dir($live)) throw new RuntimeException('Live directory missing');
+    $recordHolds = [];
+    $photoHolds = [];
+    foreach ($entries as $entry) {
+        if ($entry->kind === 'record') $recordHolds[$entry->key] = true;
+        elseif ($entry->kind === 'photo') $photoHolds[$entry->key] = true;
+    }
+    $prevIndex = police_index($live);
+    $prevEntries = [];
+    foreach ($prevIndex->records ?? [] as $entry) $prevEntries[$entry->week_start] = $entry;
+    $spec = jdv_shape('police-murders');
+    $roomsSpec = jdv_shape('police-rooms');
+    $now = jdv_now();
+    $out = [];
+    $pullHashes = [];
+    $withheldPhotos = [];
+    $withheldRecords = 0;
+    $withheldStripped = 0;
+    foreach ($weeks as $monday => $week) {
+        $pullHashes[$monday] = $week->content_sha256;
+        $kept = [];
+        $photosWithheld = 0;
+        foreach ($week->records as $record) {
+            $key = police_record_key($record);
+            if (isset($recordHolds[$key])) {
+                $withheldRecords++;
+                $name = police_photo_name($record);
+                if ($name !== null) $withheldPhotos[$name] = true;
+                continue;
+            }
+            if (isset($photoHolds[$key])) {
+                $withheldStripped++;
+                $photosWithheld++;
+                $name = police_photo_name($record);
+                if ($name !== null) $withheldPhotos[$name] = true;
+                unset($record->image_cached);
+                $record->image_url = '';
+            }
+            $kept[] = $record;
+        }
+        if (!$kept) continue;
+        $week->records = $kept;
+        $week->totals->window = count($kept);
+        $week->content_sha256 = jdv_police_hash($week->coverage, $week->records);
+        $out[$monday] = $week;
+    }
+    if (!$out) throw new RuntimeException('Every record is withheld; refusing to publish an empty store');
+    if ($dry) {
+        $photosNeeded = 0;
+        $photoNames = [];
+        foreach ($out as $week)
+            foreach ($week->records as $record)
+                if (($name = police_photo_name($record)) !== null && !isset($photoNames[$name])) {
+                    $photoNames[$name] = true;
+                    $photosNeeded++;
+                }
+        return sprintf('Would publish %d weeks, %d records (withheld: %d records, %d photos); copy %d photos'
+            . ', switch police-gens/current; UPDATE exhibits SET updated_at = UTC_TIMESTAMP() WHERE slug = \'police-murders\'',
+            count($out), array_sum(array_map(static fn($w) => count($w->records), $out)),
+            $withheldRecords, $withheldStripped, $photosNeeded);
+    }
+    police_store_migrate($live);
+    $gens = "$live/police-gens";
+    $prevGen = is_link("$gens/current") ? (string)readlink("$gens/current") : null;
+    foreach (glob("$gens/.staging-*") ?: [] as $stale) jdv_police_remove_tree($stale);
+    $gen = 'gen-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(4));
+    $staging = "$gens/.staging-" . bin2hex(random_bytes(6));
+    if (!mkdir($staging, 0755, true)) throw new RuntimeException('Unable to stage generation');
+    $placed = false;
+    $createdLinks = [];
+    try {
+        $entries2 = [];
+        $weekBytes = [];
+        foreach ($out as $monday => $week) {
+            $json = police_json($week);
+            $file = 'police-week-' . $monday . '.json';
+            jdv_atomic("$staging/$file", $json, static function ($o) use ($spec): void {
+                jdv_validate($o, 'police-murders', $spec, $o->updated ?? '');
+            }, $writer);
+            $weekBytes[$monday] = $json;
+            $hash = hash_file('sha256', "$staging/$file");
+            $prev = $prevEntries[$monday] ?? null;
+            $carried = $prev !== null && $prev->sha256 === $hash;
+            $entries2[] = (object)[
+                'week_start'=>$monday, 'week_end'=>$week->coverage->end, 'month'=>substr($monday, 0, 7),
+                'file'=>$file, 'count'=>count($week->records), 'sha256'=>$hash,
+                'pull_sha256'=>$pullHashes[$monday],
+                'approved_at'=>$carried ? $prev->approved_at : $now,
+                'revision'=>$carried ? $prev->revision : (($prev->revision ?? 0) + 1),
+                'previous_sha256'=>$carried ? $prev->previous_sha256 : ($prev->sha256 ?? null),
+                'photos_withheld'=>$carried ? $prev->photos_withheld : 0,
+            ];
+        }
+        $photoWithheldByWeek = [];
+        foreach ($out as $monday => $week) {
+            $count = 0;
+            foreach ($week->records as $record)
+                if (isset($photoHolds[police_record_key($record)])) $count++;
+            if ($count > 0) $photoWithheldByWeek[$monday] = $count;
+        }
+        foreach ($entries2 as $entry)
+            if (isset($photoWithheldByWeek[$entry->week_start])) $entry->photos_withheld = $photoWithheldByWeek[$entry->week_start];
+        $rooms = jdv_envelope('police-murders', $roomsSpec, [
+            'source'=>(object)['name'=>'Mapping Police Violence', 'url'=>'https://mappingpoliceviolence.org/', 'release'=>null],
+            'credit'=>'Data: Mapping Police Violence',
+            'coverage'=>(object)['start'=>$entries2[count($entries2) - 1]->week_start, 'end'=>$entries2[0]->week_end],
+            'totals'=>(object)['rooms'=>count($entries2), 'records'=>array_sum(array_column($entries2, 'count'))],
+            'records'=>$entries2,
+        ], $now);
+        $roomsCheck = static function ($o) use ($roomsSpec, $now): void {
+            jdv_validate($o, 'police-murders', $roomsSpec, substr($now, 0, 10));
+        };
+        $roomsCheck($rooms);
+        $roomsJson = police_json($rooms);
+        jdv_atomic("$staging/police-rooms.json", $roomsJson, $roomsCheck, $writer);
+        $newest = $entries2[0]->week_start;
+        jdv_atomic("$staging/police-latest-week.json", $weekBytes[$newest], static function ($o) use ($spec): void {
+            jdv_validate($o, 'police-murders', $spec, $o->updated ?? '');
+        }, $writer);
+        $publish = (object)['schema'=>'jdv-publish/1', 'pull_id'=>$pullId,
+            'withhold_sha256'=>police_withholds_hash($entries), 'published_at'=>$now];
+        jdv_atomic("$staging/publish.json", police_json($publish), static function ($o): void {
+            if (($o->schema ?? null) !== 'jdv-publish/1' || !preg_match('/^pull-[a-f0-9]{16}$/D', (string)($o->pull_id ?? ''))
+                || !preg_match('/^[a-f0-9]{64}$/D', (string)($o->withhold_sha256 ?? ''))) throw new RuntimeException('Invalid publish record');
+        }, $writer);
+        foreach ($entries2 as $entry)
+            if (!is_file("$staging/{$entry->file}") || hash_file('sha256', "$staging/{$entry->file}") !== $entry->sha256)
+                throw new RuntimeException('Staged week hash mismatch');
+        if (hash_file('sha256', "$staging/police-latest-week.json") !== $entries2[0]->sha256
+            || hash_file('sha256', "$staging/police-rooms.json") !== hash('sha256', $roomsJson))
+            throw new RuntimeException('Staged index hash mismatch');
+        $photoDir = "$live/img/police";
+        if (!is_dir($photoDir) && !@mkdir($photoDir, 0755, true) && !is_dir($photoDir))
+            throw new RuntimeException('Live photo directory unavailable');
+        foreach ($out as $week)
+            foreach ($week->records as $record) {
+                $name = police_photo_name($record);
+                if ($name === null) continue;
+                if (!is_file("$pending/img/$name")) throw new RuntimeException('Pending photo missing');
+                if (is_file("$photoDir/$name") && sha1_file("$photoDir/$name") === sha1_file("$pending/img/$name")) continue;
+                $tmp = "$photoDir/.tmp-" . bin2hex(random_bytes(6));
+                if (!@copy("$pending/img/$name", $tmp) || !@rename($tmp, "$photoDir/$name")
+                    || sha1_file("$photoDir/$name") !== sha1_file("$pending/img/$name"))
+                    throw new RuntimeException('Photo write failed');
+            }
+        $keepNames = ['police-rooms.json'=>true, 'police-latest-week.json'=>true];
+        foreach ($entries2 as $entry) $keepNames[$entry->file] = true;
+        foreach (array_keys($keepNames) as $name) {
+            if (is_link("$live/$name")) continue;
+            $tmp = "$live/.link-" . bin2hex(random_bytes(6));
+            if (!symlink("police-gens/current/$name", $tmp) || !rename($tmp, "$live/$name"))
+                throw new RuntimeException('Unable to link store file');
+            if (!isset($prevEntries[substr($name, 12, -5)])) $createdLinks[] = "$live/$name";
+        }
+        if (!rename($staging, "$gens/$gen")) throw new RuntimeException('Unable to place generation');
+        $placed = true;
+        $tmp = "$gens/.current-" . bin2hex(random_bytes(6));
+        if (!symlink($gen, $tmp) || !rename($tmp, "$gens/current"))
+            throw new RuntimeException('Unable to switch store pointer');
+    } catch (Throwable $e) {
+        if (!$placed) jdv_police_remove_tree($staging);
+        foreach ($createdLinks as $path) if (is_link($path) && !is_file($path)) @unlink($path);
+        throw $e;
+    }
+    $keepGens = array_values(array_unique([$gen, $prevGen]));
+    police_store_clean($live, $keepGens, $keepNames, array_keys($withheldPhotos));
+    try { $update(); } catch (Throwable $e) { throw new RuntimeException('pull published; database stamp failed; press Retry'); }
+    return $okMessage;
+}
+
+function police_approve_pull(string $pullId, string $live, string $pending, bool $dry,
+    callable $update, ?callable $writer = null): string
+{
+    police_pull_guard($pullId);
     if (!is_dir($live)) throw new RuntimeException('Live directory missing');
     $lock = fopen(sys_get_temp_dir() . '/jdv-approve-' . hash('sha256', realpath($live)), 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Approval locked');
-    $undo = []; $dirs = []; $committed = false;
     try {
-        $data = police_read_week($pending, $week);
-        $pullHash = $data->content_sha256;
-        $index = police_index($live);
-        $entries = $index->records ?? [];
-        $old = null;
-        foreach ($entries as $e) if ($e->week_start === $week) $old = $e;
-        foreach ($withhold as $n) {
-            if (!is_int($n) || $n < 1 || $n > count($data->records)) throw new RuntimeException('Invalid frame number');
+        $pull = police_pull_read($pending, $pullId);
+        $list = $dry ? (police_withholds_read($pending)
+            ?? (object)['schema'=>'jdv-withhold/1', 'exhibit'=>'police-murders', 'entries'=>[]]) : police_withholds_seed($pending, $live);
+        $entries = police_withholds_entries($list);
+        $candidateKeys = [];
+        foreach ($pull['weeks'] as $week)
+            foreach ($week->records as $record) $candidateKeys[police_record_key($record)] = true;
+        $stale = [];
+        foreach ($entries as $entry)
+            if (!isset($candidateKeys[$entry->key])) $stale[] = $entry;
+        if ($stale && !$dry) {
+            $labels = array_column($stale, 'label');
+            throw new RuntimeException('Approval blocked: ' . count($stale) . ' withhold key(s) match no record in this pull'
+                . ' (first: ' . ($labels[0] ?? $stale[0]->key) . '); resolve them first');
         }
-        $withhold = array_unique($withhold);
-        if ($old && $old->pull_sha256 === $pullHash && $old->photos_withheld === count($withhold)) {
-            // Compare the actual approved bytes as withholding choices can differ.
-            $existing = "$live/" . $old->file;
-            if (!is_file($existing) || hash_file('sha256', $existing) !== $old->sha256)
-                throw new RuntimeException('Approved room integrity failed');
-            $probe = unserialize(serialize($data));
-            foreach ($withhold as $n) {
-                unset($probe->records[$n-1]->image_cached);
-                $probe->records[$n-1]->image_url = '';
+        $hash = police_withholds_hash($entries);
+        $current = police_current_gen($live);
+        if (!$dry && $current !== null && $current->publish->pull_id === $pullId
+            && $current->publish->withhold_sha256 === $hash) {
+            $keepNames = ['police-rooms.json'=>true, 'police-latest-week.json'=>true];
+            $index = police_index($live);
+            $entryMap = [];
+            foreach ($index->records ?? [] as $entry) {
+                $keepNames[$entry->file] = true;
+                $entryMap[$entry->week_start] = $entry->pull_sha256;
             }
-            $prior = jdv_json(file_get_contents($existing));
-            if (police_json($probe->records) === police_json($prior->records)) {
-                if ($dry) return 'Would retry database update only';
-                try { $update(); } catch (Throwable $e) { throw new RuntimeException('room approved; database update failed'); }
+            $pullMap = [];
+            foreach ($pull['index']->records as $entry) $pullMap[$entry->week_start] = $entry->pull_sha256;
+            if ($entryMap === $pullMap) {
+                $withheld = [];
+                $recordHolds = [];
+                $photoHolds = [];
+                foreach ($entries as $entry)
+                    if ($entry->kind === 'record') $recordHolds[$entry->key] = true;
+                    else $photoHolds[$entry->key] = true;
+                foreach ($pull['weeks'] as $week)
+                    foreach ($week->records as $record) {
+                        $key = police_record_key($record);
+                        if (isset($recordHolds[$key]) || isset($photoHolds[$key])) {
+                            $name = police_photo_name($record);
+                            if ($name !== null) $withheld[$name] = true;
+                        }
+                    }
+                $keepGens = [$current->gen];
+                $published = [];
+                foreach (glob("$live/police-gens/gen-*", GLOB_ONLYDIR) ?: [] as $dir) {
+                    $publishFile = "$dir/publish.json";
+                    if (!is_file($publishFile)) continue;
+                    try {
+                        $o = jdv_json((string)@file_get_contents($publishFile));
+                    } catch (Throwable) {
+                        continue;
+                    }
+                    if (basename($dir) !== $current->gen) $published[basename($dir)] = (string)($o->published_at ?? '');
+                }
+                arsort($published);
+                $keepGens[] = (string)array_key_first($published);
+                police_store_clean($live, array_values(array_unique($keepGens)), $keepNames, array_keys($withheld));
+                try { $update(); } catch (Throwable $e) { throw new RuntimeException('pull published; database stamp failed; press Retry'); }
                 return 'Already approved; database updated';
             }
         }
-        foreach ($withhold as $n) {
-            unset($data->records[$n-1]->image_cached);
-            $data->records[$n-1]->image_url = '';
-        }
-        $photos = [];
-        foreach ($data->records as $r) {
-            $name = police_photo_name($r);
-            if ($name !== null) {
-                $bytes = @file_get_contents("$pending/img/$name");
-                if ($bytes === false || $bytes === '') throw new RuntimeException('Pending photo missing');
-                $photos[$name] = $bytes;
-            }
-        }
-        $json = police_json($data);
-        $now = jdv_now();
-        $entry = (object) [
-            'week_start'=>$week, 'week_end'=>$data->coverage->end, 'month'=>substr($week,0,7),
-            'file'=>"police-week-$week.json", 'count'=>count($data->records), 'sha256'=>hash('sha256',$json),
-            'pull_sha256'=>$pullHash, 'approved_at'=>$now, 'revision'=>($old->revision ?? 0)+1,
-            'previous_sha256'=>$old->sha256 ?? null, 'photos_withheld'=>count($withhold)
-        ];
-        $entries = array_values(array_filter($entries, static fn($e) => $e->week_start !== $week));
-        $entries[] = $entry;
-        usort($entries, static fn($a,$b) => strcmp($b->week_start,$a->week_start));
-        $spec = jdv_shape('police-rooms');
-        $next = jdv_envelope('police-murders', $spec, [
-            'source'=>(object)['name'=>'Mapping Police Violence','url'=>'https://mappingpoliceviolence.org/','release'=>null],
-            'credit'=>'Data: Mapping Police Violence',
-            'coverage'=>(object)['start'=>$entries[count($entries)-1]->week_start,'end'=>$entries[0]->week_end],
-            'totals'=>(object)['rooms'=>count($entries),'records'=>array_sum(array_column($entries,'count'))],
-            'records'=>$entries
-        ], $now);
-        $checkIndex = static fn($o) => jdv_validate($o, 'police-murders', $spec, substr($now,0,10));
-        $checkIndex($next);
-        $weekSpec = jdv_shape('police-murders');
-        $checkWeek = static fn($o) => jdv_validate($o, 'police-murders', $weekSpec, $data->updated);
-        police_name_guard($entry->file);
-        police_name_guard('police-latest-week.json');
-        $obsolete = [];
-        if ($old) {
-            $oldPath = "$live/{$old->file}";
-            if (!is_file($oldPath) || hash_file('sha256', $oldPath) !== $old->sha256)
-                throw new RuntimeException('Approved room integrity failed');
-            $oldRoom = jdv_json(file_get_contents($oldPath));
-            $keep = [];
-            foreach ($entries as $e) {
-                if ($e->week_start === $week) $room = $data;
-                else {
-                    $roomPath = "$live/{$e->file}";
-                    if (!is_file($roomPath) || hash_file('sha256', $roomPath) !== $e->sha256)
-                        throw new RuntimeException('Approved room integrity failed');
-                    $room = jdv_json(file_get_contents($roomPath));
-                }
-                foreach ($room->records as $r) if (($n = police_photo_name($r)) !== null) $keep[$n] = true;
-            }
-            foreach ($oldRoom->records as $r) {
-                $n = police_photo_name($r);
-                if ($n !== null && !isset($keep[$n])) $obsolete[$n] = true;
-            }
-        }
-        if ($dry) return "Would copy " . count($photos) . " photos; write {$entry->file}"
-            . ($entries[0]->week_start === $week ? ', police-latest-week.json' : '')
-            . ", police-rooms.json; revision={$entry->revision}; photos_withheld={$entry->photos_withheld}; "
-            . "UPDATE exhibits SET updated_at = UTC_TIMESTAMP() WHERE slug = 'police-murders'";
-        $remember = static function ($path) use (&$undo) {
-            if (is_link($path)) throw new RuntimeException('Refused symbolic link');
-            $oldBytes = file_exists($path) ? @file_get_contents($path) : null;
-            if ($oldBytes === false) throw new RuntimeException('Cannot back up target');
-            $undo[$path] = $oldBytes;
-        };
-        $ensure = static function ($dir) use (&$dirs) {
-            if (is_dir($dir)) return;
-            $parent = dirname($dir);
-            if (!is_dir($parent)) throw new RuntimeException('Missing parent directory');
-            if (!@mkdir($dir, 0755)) throw new RuntimeException('Cannot create directory');
-            $dirs[] = $dir;
-        };
-        if ($photos) {
-            $ensure("$live/img"); $ensure("$live/img/police");
-            foreach ($photos as $name=>$bytes) {
-                $path = "$live/img/police/$name"; $remember($path);
-                if (@file_put_contents($path, $bytes, LOCK_EX) !== strlen($bytes))
-                    throw new RuntimeException('Photo write failed');
-            }
-        }
-        $path = "$live/{$entry->file}"; $remember($path);
-        jdv_atomic($path, $json, $checkWeek, $writer);
-        if ($entries[0]->week_start === $week) {
-            $path = "$live/police-latest-week.json"; $remember($path);
-            jdv_atomic($path, $json, $checkWeek, $writer);
-        }
-        $path = "$live/police-rooms.json"; $remember($path);
-        jdv_atomic($path, police_json($next), $checkIndex, $writer);
-        $committed = true;
-        foreach (array_keys($obsolete) as $n) if (is_file("$live/img/police/$n")) @unlink("$live/img/police/$n");
-        try { $update(); } catch (Throwable $e) { throw new RuntimeException('room approved; database update failed'); }
-        return 'Room approved; database updated';
-    } catch (Throwable $e) {
-        if (!$committed) {
-            foreach (array_reverse($undo, true) as $path=>$bytes) {
-                if ($bytes === null) { if (is_file($path)) @unlink($path); }
-                else @file_put_contents($path, $bytes);
-            }
-            foreach (array_reverse($dirs) as $dir) @rmdir($dir);
-        }
-        throw $e;
+        return police_publish($live, $pending, $pullId, $pull['weeks'], $entries, $dry,
+            'Pull approved; database updated', $update, $writer);
     } finally {
-        flock($lock, LOCK_UN); fclose($lock);
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+function police_withhold_apply(string $live, string $pending, array $add, array $remove, bool $dry,
+    callable $update, ?callable $writer = null): string
+{
+    if (!is_dir($live)) throw new RuntimeException('Live directory missing');
+    $lock = fopen(sys_get_temp_dir() . '/jdv-approve-' . hash('sha256', realpath($live)), 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Approval locked');
+    try {
+        $list = police_withholds_seed($pending, $live);
+        $entries = police_withholds_entries($list);
+        $removeKeys = [];
+        foreach ($remove as $key)
+            if (!is_string($key) || !preg_match('/^[a-f0-9]{64}$/D', $key))
+                throw new RuntimeException('Invalid withhold key');
+            else $removeKeys[$key] = true;
+        $newEntries = [];
+        $seen = [];
+        foreach ($entries as $entry)
+            if (!isset($removeKeys[$entry->key])) {
+                $newEntries[] = $entry;
+                $seen[$entry->kind . ':' . $entry->key] = true;
+            }
+        foreach ($add as $entry) {
+            if (!is_object($entry) || !in_array($entry->kind ?? null, ['record', 'photo'], true)
+                || !is_string($entry->key ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $entry->key))
+                throw new RuntimeException('Invalid withhold entry');
+            if (isset($seen[$entry->kind . ':' . $entry->key])) continue;
+            $seen[$entry->kind . ':' . $entry->key] = true;
+            $newEntries[] = (object)['kind'=>$entry->kind, 'key'=>$entry->key,
+                'label'=>mb_substr((string)($entry->label ?? 'key ' . substr($entry->key, 0, 12)), 0, 200),
+                'added_at'=>jdv_now()];
+        }
+        $message = $remove ? 'Withhold resolved' : 'Withholds applied';
+        $pullId = police_current_pull($live);
+        if ($pullId === null) {
+            if ($dry) return 'Would update the withhold list (' . count($newEntries) . ' entries)';
+            police_withholds_write($pending, $newEntries);
+            return 'Withhold list updated; it applies at the next approval';
+        }
+        $pull = police_pull_read($pending, $pullId);
+        if ($dry) return sprintf('Would update the withhold list (%d entries) and republish pull %s from the current generation',
+            count($newEntries), $pullId);
+        $out = police_publish($live, $pending, $pullId, $pull['weeks'], $newEntries, $dry,
+            $message . '; database updated', $update, $writer);
+        police_withholds_write($pending, $newEntries);
+        return $out;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
     }
 }
 
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    $opts = getopt('', ['week:', 'live-dir:', 'pending:', 'withhold:', 'dry-run']);
+    $opts = getopt('', ['pull:', 'live-dir:', 'pending:', 'dry-run']);
     try {
-        if (empty($opts['week']) || empty($opts['live-dir'])) throw new RuntimeException('Specify --week and --live-dir');
-        $list = [];
-        if (isset($opts['withhold'])) {
-            if (!is_string($opts['withhold']) || !preg_match('/^[1-9]\d*(?:,[1-9]\d*)*$/D', $opts['withhold']))
-                throw new RuntimeException('Invalid withhold list');
-            $list = array_map('intval', explode(',', $opts['withhold']));
-        }
-        $update = static function () {
+        if (empty($opts['pull']) || empty($opts['live-dir'])) throw new RuntimeException('Specify --pull and --live-dir');
+        $update = static function (): void {
             require_once dirname(__DIR__) . '/lib/db.php';
-            $pdo = jdv_get_pdo();
-            $stmt = $pdo->prepare('UPDATE exhibits SET updated_at = UTC_TIMESTAMP() WHERE slug = ?');
+            $stmt = jdv_get_pdo()->prepare('UPDATE exhibits SET updated_at = UTC_TIMESTAMP() WHERE slug = ?');
             $stmt->execute(['police-murders']);
         };
-        echo police_approve($opts['week'], $opts['live-dir'], $opts['pending'] ?? dirname(__DIR__) . '/var/pending/police',
-            $list, isset($opts['dry-run']), $update) . PHP_EOL;
+        echo police_approve_pull($opts['pull'], $opts['live-dir'],
+            $opts['pending'] ?? dirname(__DIR__) . '/var/pending/police', isset($opts['dry-run']), $update) . PHP_EOL;
     } catch (Throwable $e) {
         fwrite(STDERR, jdv_safe_error($e->getMessage()) . PHP_EOL);
         exit(1);
