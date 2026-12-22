@@ -639,6 +639,71 @@ try {
     check($status === 404, 'Removed week view served');
     passed('authenticated pages: pull summary, lazy 20-per-page browse, photo bytes, refusals');
 
+    [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+    check($status === 200 && str_contains($body, 'Find a record to withhold')
+        && !str_contains($body, 'Withhold record</button>') && !str_contains($body, 'Matches: '),
+        'Records listed before search');
+    [$status, $body] = $http('/owner-admin/?v=pending&search=1', 'GET', [], $cookie);
+    check($status === 200 && substr_count($body, 'Withhold record</button>') === 20
+        && str_contains($body, 'batch 1 of 2') && str_contains($body, 'Next batch'), 'First search batch');
+    [$status, $body] = $http('/owner-admin/?v=pending&search=1&batch=2', 'GET', [], $cookie);
+    check($status === 200 && substr_count($body, 'Withhold record</button>') === 5
+        && str_contains($body, 'batch 2 of 2'), 'Second search batch');
+    $filtered = jdv_admin_police_matches($live, 'fixture', 'TX', '2026-08-03', '2026-08-09', 'date', 'desc');
+    check(count($filtered) === 3 && $filtered[0]['record']->date >= $filtered[2]['record']->date,
+        'Search filters and date sort');
+    $ascending = jdv_admin_police_matches($live, '', '', '', '', 'name', 'asc');
+    $descending = jdv_admin_police_matches($live, '', '', '', '', 'name', 'desc');
+    check(mb_strtolower($ascending[0]['record']->name) === mb_strtolower($descending[count($descending)-1]['record']->name),
+        'Name sort directions');
+    passed('withhold search opens empty, filters and sorts, and reaches the second batch of 20');
+
+    $noPhoto = null;
+    foreach (store_records($live) as $row)
+        if (!isset($row['record']->image_cached) && $row['record']->image_url === '') {
+            $noPhoto = $row['record']->name;
+            break;
+        }
+    check($noPhoto !== null, 'No approved no-photo fixture');
+    $nextRows = array_merge($rowsD, [$extra(['name'=>'Reach publish fixture', 'date'=>'2026-08-06',
+        'city'=>'Fixture city', 'state'=>'TX', 'article_url'=>'https://example.test/reach'])]);
+    $writeCsv("$tmp/reach.csv", $nextRows);
+    $reachPull = jdv_build_police_data("$tmp/reach.csv", "$live/police-latest-week.json", $pending, $localCache);
+    $nextIds = [$reachPull['pull_id'], $pullD['pull_id']];
+    foreach (['Early fixture', $noPhoto] as $name) {
+        $target = array_values(array_filter(store_records($live), static fn($row) => $row['record']->name === $name));
+        check(count($target) === 1, 'Unique fixture');
+        $key = $target[0]['key'];
+        [$status, $body] = $http('/owner-admin/?v=pending&search=1&term=' . rawurlencode($name), 'GET', [], $cookie);
+        check($status === 200 && substr_count($body, 'Withhold record</button>') === 1
+            && str_contains($body, 'name="key" value="' . $key . '"'), 'Reach ' . $name);
+        check(isset($target[0]['record']->image_cached) === ($name === 'Early fixture'), 'Photo fixture distinction');
+        [$status, $unused, $headers] = $http('/owner-admin/', 'POST',
+            ['action'=>'withhold', 'kind'=>'record', 'key'=>$key, 'pending'=>'1', 'csrf'=>$csrf], $cookie, "http://$addr");
+        check($status === 303 && in_array('Location: /owner-admin/?v=pending', $headers, true), 'Pending withhold redirect');
+        clearstatcache(true);
+        if (isset(store_keys(store_records($live))[$key])) {
+            [, $failureBody] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+            preg_match('/<p role="(?:alert|status)">([^<]*)<\/p>/', $failureBody, $failure);
+            throw new RuntimeException('Withheld record remains in store: ' . ($failure[1] ?? 'no result'));
+        }
+        foreach (['json', 'csv'] as $ext)
+            check(!str_contains(file_get_contents("$live/police-all-records.$ext"), $name), 'Withheld record remains in all-records');
+        police_approve_pull(array_shift($nextIds), $live, $pending, false, $noop);
+        clearstatcache(true);
+        check(!isset(store_keys(store_records($live))[$key]), 'Withheld record returned on next approval');
+        foreach (['json', 'csv'] as $ext)
+            check(!str_contains(file_get_contents("$live/police-all-records.$ext"), $name), 'Withheld export returned on approval');
+        [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+        check($status === 200 && str_contains($body, $name)
+            && str_contains($body, 'name="key" value="' . $key . '"')
+            && str_contains($body, '>Resolve</button>'), 'Withheld record and Resolve listed');
+        [$status] = $http('/owner-admin/', 'POST', ['action'=>'resolve', 'key'=>$key, 'csrf'=>$csrf], $cookie, "http://$addr");
+        clearstatcache(true);
+        check($status === 303 && isset(store_keys(store_records($live))[$key]), 'Admin Resolve did not restore record');
+    }
+    passed('rendered admin withholds and resolves approved photo and no-photo records; next approval keeps both exports and store clear');
+
     $lock = fopen(sys_get_temp_dir() . '/jdv-approve-' . hash('sha256', realpath($live)), 'c');
     check($lock !== false && flock($lock, LOCK_EX | LOCK_NB), 'Hold withhold lock');
     try {
@@ -673,6 +738,8 @@ try {
             $n++;
             $row = array_fill_keys($fields, '');
             $row['name'] = "Fixture person $n";
+            if ($n === 1) $row['name'] = 'Name withheld by police';
+            if ($n === 2) $row['name'] = 'Name withheld by polce';
             $row['date'] = gmdate('Y-m-d', strtotime("$monday UTC +" . ($j % 7) . ' days'));
             $row['city'] = 'Fixture City';
             $row['state'] = 'TX';
@@ -697,6 +764,20 @@ try {
     foreach (glob("$pending/img/*") ?: [] as $imgFile) chmod($imgFile, 0600);
     check(microtime(true) - $started < 60, 'Big pages too slow');
     passed('check 6: pending page loads 15,550 records with zero photo reads or embeds; browse stays 20 per page');
+    $bigLive = "$tmp/live-big-approved";
+    $bigPending = "$tmp/pending-big-approved";
+    mkdir($bigLive);
+    check(full_copy("$pending/pulls/" . $pullBig['pull_id'], "$bigPending/pulls/" . $pullBig['pull_id'])
+        && full_copy("$pending/img", "$bigPending/img"), 'Full-size isolated pending copy');
+    police_approve_pull($pullBig['pull_id'], $bigLive, $bigPending, false, $noop);
+    $started = hrtime(true);
+    $matches = jdv_admin_police_matches($bigLive, '', '', '', '', 'name', 'asc');
+    $elapsed = (hrtime(true) - $started) / 1e6;
+    check(count($matches) === 15550, 'Full-size approved search count');
+    echo sprintf("Full-size approved search: %.2f ms (15,550 synthetic records)\n", $elapsed);
+    $unknown = jdv_admin_police_matches($bigLive, 'Name withheld', 'TX', '', '', 'date', 'asc');
+    check(count($unknown) === 2 && $unknown[0]['key'] !== $unknown[1]['key'], 'Stored withheld-name terms');
+    passed('full-size approved search reaches all records');
 } finally {
     if (is_resource($server)) { proc_terminate($server); proc_close($server); }
     foreach (array_merge(glob("$tmp/pending*/img/*") ?: [], glob("$tmp/pending-*/*") ?: []) as $imgFile)

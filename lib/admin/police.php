@@ -135,8 +135,9 @@ function jdv_admin_withhold(string $kind, string $key, string $pullId, ?array $c
     $log ??= static fn($action, $target, $result, $detail) => jdv_admin_police_log(jdv_get_pdo(), $action, $target, $result, $detail);
     $label = null;
     try {
-        $pull = police_pull_read($config['pending_dir'], $pullId);
-        foreach ($pull['weeks'] as $week)
+        $weeks = $pullId === '' ? jdv_admin_police_approved_weeks($config['data_dir'])
+            : police_pull_read($config['pending_dir'], $pullId)['weeks'];
+        foreach ($weeks as $week)
             foreach ($week->records as $record)
                 if (police_record_key($record) === $key) { $label = police_record_label($record); break 2; }
     } catch (Throwable) {
@@ -144,6 +145,96 @@ function jdv_admin_withhold(string $kind, string $key, string $pullId, ?array $c
     $entry = (object)['kind'=>$kind, 'key'=>$key, 'label'=>$label ?? ('key ' . substr($key, 0, 12))];
     return jdv_admin_withhold_result('withhold', $kind . ' ' . substr($key, 0, 12),
         static fn() => police_withhold_apply($config['data_dir'], $config['pending_dir'], [$entry], [], false, $update), $log);
+}
+
+// Read the same indexed, approved weeks that serve the exhibit.
+function jdv_admin_police_approved_weeks(string $dataDir): Generator
+{
+    [, , $entries, $excluded] = jdv_police_index($dataDir);
+    if ($excluded) throw new RuntimeException('Approved index is incomplete');
+    foreach ($entries as $entry) yield jdv_police_week_read($dataDir, $entry);
+}
+
+function jdv_admin_police_matches(string $dataDir, string $term, string $state, string $from,
+    string $to, string $sort, string $direction): array
+{
+    $matches = [];
+    $term = mb_strtolower($term);
+    foreach (jdv_admin_police_approved_weeks($dataDir) as $week) {
+        foreach ($week->records as $record) {
+            if ($term !== '' && !str_contains(mb_strtolower((string)$record->name), $term)) continue;
+            if ($state !== '' && mb_strtolower((string)$record->state) !== mb_strtolower($state)) continue;
+            if ($from !== '' && $record->date < $from) continue;
+            if ($to !== '' && $record->date > $to) continue;
+            $matches[] = ['record'=>$record, 'key'=>police_record_key($record)];
+        }
+    }
+    usort($matches, static function ($a, $b) use ($sort, $direction): int {
+        $cmp = $sort === 'date' ? strcmp($a['record']->date, $b['record']->date)
+            : strcmp(mb_strtolower($a['record']->name), mb_strtolower($b['record']->name));
+        if ($direction === 'desc') $cmp = -$cmp;
+        return $cmp ?: strcmp($a['key'], $b['key']);
+    });
+    return $matches;
+}
+
+function jdv_admin_police_reach(string $dataDir, array $query): string
+{
+    $read = static fn(string $key, string $default = ''): string =>
+        isset($query[$key]) && is_string($query[$key]) ? trim($query[$key]) : $default;
+    $term = $read('term');
+    $state = $read('state');
+    $from = $read('from');
+    $to = $read('to');
+    $sort = $read('sort', 'name');
+    $direction = $read('direction', 'asc');
+    $body = '<section class="pending-card"><h2>Find a record to withhold</h2>'
+        . '<form method="get" action="/owner-admin/"><input type="hidden" name="v" value="pending">'
+        . '<label>Name <input name="term" value="' . jdv_admin_escape($term) . '"></label> '
+        . '<label>State <input name="state" value="' . jdv_admin_escape($state) . '"></label> '
+        . '<label>From <input type="date" name="from" value="' . jdv_admin_escape($from) . '"></label> '
+        . '<label>To <input type="date" name="to" value="' . jdv_admin_escape($to) . '"></label> '
+        . '<label>Sort <select name="sort">';
+    foreach (['name'=>'Name', 'date'=>'Date'] as $value => $label)
+        $body .= '<option value="' . $value . '"' . ($sort === $value ? ' selected' : '') . '>' . $label . '</option>';
+    $body .= '</select></label> <label>Direction <select name="direction">';
+    foreach (['asc'=>'Ascending', 'desc'=>'Descending'] as $value => $label)
+        $body .= '<option value="' . $value . '"' . ($direction === $value ? ' selected' : '') . '>' . $label . '</option>';
+    $body .= '</select></label> <button type="submit" name="search" value="1">Show records</button></form>';
+    if ($read('search') !== '1') return $body . '</section>';
+    $page = $read('batch', '1');
+    if (!in_array($sort, ['name', 'date'], true) || !in_array($direction, ['asc', 'desc'], true)
+        || ($from !== '' && !jdv_date($from)) || ($to !== '' && !jdv_date($to))
+        || ($from !== '' && $to !== '' && $from > $to) || !preg_match('/^[1-9][0-9]{0,8}$/D', $page))
+        return $body . '<p role="alert">Invalid search terms.</p></section>';
+    try {
+        $matches = jdv_admin_police_matches($dataDir, $term, $state, $from, $to, $sort, $direction);
+    } catch (Throwable $e) {
+        return $body . '<p role="alert">Approved records unavailable: '
+            . jdv_admin_escape(jdv_safe_error($e->getMessage())) . '</p></section>';
+    }
+    $total = count($matches);
+    $pages = max(1, (int)ceil($total / 20));
+    $number = min((int)$page, $pages);
+    $body .= '<p>Matches: ' . $total . ' · batch ' . $number . ' of ' . $pages . '</p>';
+    $csrf = jdv_admin_escape(jdv_admin_csrf());
+    foreach (array_slice($matches, ($number - 1) * 20, 20) as $item) {
+        $body .= '<section class="pending-card"><h3>' . jdv_admin_escape(police_record_label($item['record']))
+            . '</h3><form method="post" action="/owner-admin/">'
+            . '<input type="hidden" name="action" value="withhold">'
+            . '<input type="hidden" name="csrf" value="' . $csrf . '">'
+            . '<input type="hidden" name="kind" value="record">'
+            . '<input type="hidden" name="key" value="' . jdv_admin_escape($item['key']) . '">'
+            . '<input type="hidden" name="pending" value="1">'
+            . '<button type="submit">Withhold record</button></form></section>';
+    }
+    foreach (['Previous batch'=>$number - 1, 'Next batch'=>$number + 1] as $label => $target) {
+        if ($target < 1 || $target > $pages) continue;
+        $url = '/owner-admin/?' . http_build_query(['v'=>'pending', 'search'=>'1', 'term'=>$term,
+            'state'=>$state, 'from'=>$from, 'to'=>$to, 'sort'=>$sort, 'direction'=>$direction, 'batch'=>$target]);
+        $body .= '<p><a href="' . jdv_admin_escape($url) . '">' . $label . '</a></p>';
+    }
+    return $body . '</section>';
 }
 
 function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update = null, ?callable $log = null): array
@@ -207,6 +298,7 @@ function jdv_admin_pending_page(array $config): void
                 . '<button type="submit">Retry</button></form>';
         }
     }
+    $body .= jdv_admin_police_reach($config['data_dir'], $_GET);
     $rows = jdv_admin_police_pending($config);
     foreach ($rows as $row) {
         $pull = jdv_admin_escape($row['pull']);
@@ -362,15 +454,19 @@ function jdv_admin_police_routes(): void
             if (($_POST['action'] ?? '') === 'withhold') {
                 $kind = $_POST['kind'] ?? '';
                 $key = isset($_POST['key']) && is_string($_POST["key"]) ? $key_guard($_POST["key"]) : null;
+                $pending = ($_POST['pending'] ?? '') === '1' && $kind === 'record';
                 $pull = isset($_POST['pull']) && is_string($_POST["pull"]) ? $pull_guard($_POST["pull"]) : null;
-                if (!in_array($kind, ['record', 'photo'], true) || $key === null || $pull === null) {
+                if (!in_array($kind, ['record', 'photo'], true) || $key === null || (!$pending && $pull === null)) {
                     jdv_admin_not_found('/owner-admin/');
                     exit;
                 }
+                if ($pending) $pull = '';
                 $out = jdv_admin_withhold($kind, $key, $pull, $config);
                 $_SESSION['police_result'] = ['pull'=>$pull, 'retry_fields'=>[
-                    'action'=>'withhold', 'kind'=>$kind, 'key'=>$key, 'pull'=>$pull]] + $out;
-                header('Location: /owner-admin/?v=photos&pull=' . rawurlencode($pull), true, 303);
+                    'action'=>'withhold', 'kind'=>$kind, 'key'=>$key]
+                    + ($pending ? ['pending'=>'1'] : ['pull'=>$pull])] + $out;
+                header('Location: ' . ($pending ? '/owner-admin/?v=pending'
+                    : '/owner-admin/?v=photos&pull=' . rawurlencode($pull)), true, 303);
                 exit;
             }
             $key = isset($_POST['key']) && is_string($_POST["key"]) ? $key_guard($_POST["key"]) : null;
