@@ -316,6 +316,13 @@ HTML;
     exit;
 }
 
+function jdv_exhibit_link(array $exhibit): string
+{
+    $url = jdv_escape('/' . rawurlencode((string)$exhibit['slug']));
+    $title = jdv_escape((string)$exhibit['title']);
+    return '<a class="exhibit-return-link" href="' . $url . '">Open the exhibit: ' . $title . '</a>';
+}
+
 function jdv_source_status(string $slug): string
 {
     $unrecorded = 'Data status: not recorded';
@@ -343,7 +350,8 @@ function jdv_source_status(string $slug): string
         $line = 'Data status: STALE. The last pull failed. ' . ($goodDate !== null
             ? 'Showing the last good file from ' . $goodDate . '.' : 'Last good update not recorded.');
     } elseif (($status['state'] ?? null) === 'stale' && ($status['stale_reason'] ?? null) === 'source_behind' && $newestDate !== null) {
-        $line = "Data status: STALE. The source's newest record is dated " . $newestDate . '.';
+        $line = "Data status: STALE. The source file's newest record is dated " . $newestDate
+            . ($goodDate !== null ? '; last checked ' . $goodDate : '') . '.';
     } else {
         return $unrecorded;
     }
@@ -375,6 +383,7 @@ function jdv_render_sources(PDO $pdo, string $theme, array $honestyNotes): void
         $sourceUrlEsc = jdv_escape($sourceUrlSafe);
         $creditLineEsc = jdv_escape((string) ($row['credit_line'] ?? ''));
         $statusLine = jdv_source_status($slug);
+        $exhibitLink = jdv_exhibit_link($row);
         $updatedRaw = (string) ($row['updated_at'] ?? '');
 
         $sourceValue = $sourceUrlEsc !== ''
@@ -399,7 +408,7 @@ function jdv_render_sources(PDO $pdo, string $theme, array $honestyNotes): void
         <div class="source-entry-header">
           <h2 class="source-entry-title"><a href="{$slugUrlEsc}">{$titleEsc}</a></h2>
           <div class="source-entry-links">
-            <a href="{$slugUrlEsc}">Open exhibit</a>
+            {$exhibitLink}
             <a href="{$plainUrlEsc}">Plain view</a>
           </div>
         </div>
@@ -531,7 +540,7 @@ function jdv_police_plain(array $exhibit): string
         return $list . '<p>' . jdv_escape($rooms['message']) . '</p>';
     }
     $params = [];
-    foreach (['from','to','race','gender','state','age_min','age_max','batch'] as $key) {
+    foreach (['from','to','race','gender','state','age_min','age_max','sort','batch'] as $key) {
         if (array_key_exists($key, $_GET)) $params[$key] = $_GET[$key];
     }
     if (array_key_exists('room', $_GET)) {
@@ -548,6 +557,18 @@ function jdv_police_plain(array $exhibit): string
     foreach (['from','to','age_min','age_max'] as $key) {
         if (($params[$key] ?? null) === '') unset($params[$key]);
     }
+    // The room fills missing bounds from coverage and keeps dates inside it.
+    if (isset($params['from']) || isset($params['to'])) {
+        $from = $params['from'] ?? $meta['coverage']['start'];
+        $to = $params['to'] ?? $meta['coverage']['end'];
+        if (jdv_date($from) && jdv_date($to) && $meta['coverage']['start'] && $meta['coverage']['end']) {
+            $from = max($from, $meta['coverage']['start']);
+            $to = min($to, $meta['coverage']['end']);
+            if ($from > $to) [$from, $to] = [$to, $from];
+            $params['from'] = $from;
+            $params['to'] = $to;
+        }
+    }
     $result = jdv_query_police($params, $dir);
     $error = '';
     if (isset($result['error'])) {
@@ -556,28 +577,57 @@ function jdv_police_plain(array $exhibit): string
         $result = jdv_query_police([], $dir);
     }
     $q = $result['query'];
-    $form = '<form method="get"><input type="hidden" name="view" value="plain"><fieldset><legend>Period</legend>';
-    foreach (['from'=>'From','to'=>'To'] as $key=>$label) {
-        $form .= '<label>' . $label . ' <input type="date" name="' . $key . '" value="' . jdv_escape($q[$key] ?? '') . '"></label>';
+    $form = '<form method="get" class="plain-filters"><input type="hidden" name="view" value="plain"><fieldset><legend>Timeline</legend>';
+    foreach (['from'=>'Start date','to'=>'End date'] as $key=>$label) {
+        $form .= '<label>' . $label . ' <input type="date" name="' . $key . '" value="' . jdv_escape($q[$key] ?? ($key === 'from' ? ($meta['coverage']['start'] ?? '') : ($meta['coverage']['end'] ?? ''))) . '"></label>';
     }
-    $form .= '</fieldset><p>A record is shown only if it matches every group you fill in. Inside a group, it can match any box you tick.</p>';
-    foreach (['race'=>'Race','gender'=>'Gender','state'=>'State'] as $key=>$label) {
-        $form .= '<fieldset><legend>' . $label . '</legend>';
+    $form .= '</fieldset><p>A record is shown only if it matches every group you fill in. Inside a group, it can match any switch you turn on.</p>';
+    foreach (['state'=>'State','race'=>'Race','gender'=>'Gender'] as $key=>$label) {
+        $scope = jdv_escape($meta['facets_basis']);
+        $form .= '<fieldset><legend>' . $label . ' <span class="plain-scope">(' . $scope . ')</span></legend>';
+        if ($key === 'state') $form .= '<details><summary>State</summary>';
         foreach ($meta['facets'][$key] as $facet) {
             $value = $facet['value'];
             $checked = in_array($value, $q[$key], true) ? ' checked' : '';
-            $form .= '<label><input type="checkbox" name="' . $key . '[]" value="' . jdv_escape($value) . '"' . $checked . '> ' . jdv_escape($value) . ' (' . $facet['count'] . ')</label> ';
+            $form .= '<label class="plain-switch"><input type="checkbox" name="' . $key . '[]" value="' . jdv_escape($value) . '"' . $checked . '> <span>' . jdv_escape($facet['label']) . ' (' . $facet['count'] . ')</span></label>';
         }
+        if ($key === 'state') $form .= '</details>';
         $form .= '</fieldset>';
     }
-    $form .= '<fieldset><legend>Age range</legend>';
-    foreach (['age_min'=>'Minimum age','age_max'=>'Maximum age'] as $key=>$label) {
+    $form .= '<fieldset><legend>Age</legend>';
+    foreach (['age_min'=>'From','age_max'=>'To'] as $key=>$label) {
         $form .= '<label>' . $label . ' <input type="number" min="0" max="120" name="' . $key . '" value="' . jdv_escape((string)($q[$key] ?? '')) . '"></label>';
     }
-    $form .= '</fieldset><button type="submit">Apply filters</button> <a href="?view=plain">Clear filters</a></form>';
+    $form .= '<p>Records with no recorded age are hidden while an age is set.</p></fieldset>';
+    $form .= '<fieldset><legend>Sort</legend><label>Sort <select name="sort">';
+    foreach (['date_desc'=>'Newest','date_asc'=>'Oldest','name_asc'=>'Name A to Z','name_desc'=>'Name Z to A','age_asc'=>'Youngest','age_desc'=>'Oldest age'] as $value=>$label) {
+        $selected = $q['sort'] === $value ? ' selected' : '';
+        $form .= '<option value="' . $value . '"' . $selected . '>' . $label . '</option>';
+    }
+    $form .= '</select></label></fieldset><button type="submit">Apply filters</button> <a href="?view=plain">Reset</a></form>';
     if (isset($result['message'])) return $error . $form . $list . '<p>No approved room yet</p>';
     $batch = $result['batch'];
-    $html = $error . $form . '<p>Showing records ' . $batch['first'] . ' to ' . $batch['last'] . ' of ' . $result['match_count'] . ' matches</p>';
+    $paging = '<nav class="plain-batches" aria-label="Record batches">';
+    $link = ['view'=>'plain'];
+    foreach (['from','to','race','gender','state','age_min','age_max','sort'] as $key) {
+        if ($q[$key] !== null && $q[$key] !== []) $link[$key] = $q[$key];
+    }
+    foreach (['Previous 20 records'=>$batch['number'] - 1, 'Next 20 records'=>$batch['number'] + 1] as $label=>$number) {
+        if ($number < 1 || $number > $batch['total']) continue;
+        $link['batch'] = $number;
+        $paging .= '<a href="?' . jdv_escape(http_build_query($link, '', '&', PHP_QUERY_RFC3986)) . '">' . $label . '</a> ';
+    }
+    if ($batch['total'] > 0) $paging .= '<span>Batch ' . $batch['number'] . ' of ' . $batch['total'] . '</span>';
+    $paging .= '</nav>';
+    $coverage = $result['coverage'];
+    $range = ($coverage['start'] !== null && $coverage['end'] !== null)
+        ? jdv_escape($coverage['start'] . ' to ' . $coverage['end']) : '';
+    if ($meta['source_max_date']) $range .= " · Source file's newest date: " . jdv_escape($meta['source_max_date']);
+    if ($meta['pulled_at']) $range .= ' · Pull date: ' . jdv_escape(substr($meta['pulled_at'], 0, 10));
+    if ($meta['source_max_date'] && $coverage['end'] && $meta['source_max_date'] > $coverage['end']) $range .= ' · A newer pull awaits review';
+    $html = $error . '<p>' . $result['match_count'] . ' matches of ' . $result['totals']['approved_records']
+        . ' approved records</p><p>' . $range . '</p>' . $form . $paging;
+    $html .= '<p>Showing records ' . $batch['first'] . ' to ' . $batch['last'] . ' of ' . $result['match_count'] . ' matches</p>';
     $period = $result['period'];
     if (!$period['complete']) {
         $html .= '<p>Includes ' . $period['approved_weeks'] . ' of ' . $period['weeks_in_period'] . ' weeks in this period; weeks not yet approved are not shown.</p>';
@@ -585,25 +635,30 @@ function jdv_police_plain(array $exhibit): string
     foreach ($period['excluded_weeks'] as $week) {
         $html .= '<p>Excluded week: ' . jdv_escape((string)$week['week']) . ' · ' . jdv_escape($week['reason']) . '</p>';
     }
-    $html .= '<div tabindex="0" role="region" aria-labelledby="plain-table-caption" class="plain-table-wrap"><table class="plain-table"><caption id="plain-table-caption">' . jdv_escape((string)$exhibit['title']) . ' records</caption><thead><tr><th scope="col">Name</th><th scope="col">Date</th><th scope="col">City</th><th scope="col">State</th></tr></thead><tbody>';
+    $html .= '<div tabindex="0" role="region" aria-labelledby="plain-table-caption" class="plain-table-wrap"><table class="plain-table"><caption id="plain-table-caption">' . jdv_escape((string)$exhibit['title']) . ' records</caption><thead><tr><th scope="col">Name</th><th scope="col">Date</th><th scope="col">City</th><th scope="col">State</th><th scope="col">Age</th><th scope="col">Race</th><th scope="col">Gender as recorded</th><th scope="col">Officers involved</th><th scope="col">Story</th></tr></thead><tbody>';
     foreach ($result['records'] as $r) {
         $date = jdv_escape($r['date']);
-        $html .= '<tr data-ref="' . jdv_escape($r['ref']) . '"><th scope="row">' . jdv_escape($r['name'] ?: 'Name withheld') . '</th><td><time datetime="' . $date . '">' . $date . '</time></td><td>' . jdv_escape($r['city']) . '</td><td>' . jdv_escape($r['state']) . '</td></tr>';
+        $url = trim($r['article_url']);
+        $story = preg_match('#^https?://#i', $url) === 1 && filter_var($url, FILTER_VALIDATE_URL) !== false
+            ? '<a href="' . jdv_escape($url) . '" target="_blank" rel="noopener noreferrer">News story</a>' : 'No link in source';
+        $html .= '<tr data-ref="' . jdv_escape($r['ref']) . '"><th scope="row">' . jdv_escape($r['name_label'])
+            . '</th><td data-label="Date"><time datetime="' . $date . '">' . $date . '</time></td><td data-label="City">' . jdv_escape($r['city'])
+            . '</td><td data-label="State">' . jdv_escape($r['state']) . '</td><td data-label="Age">' . jdv_escape($r['age'])
+            . '</td><td data-label="Race">' . jdv_escape($r['race_label']) . '</td><td data-label="Gender as recorded">' . jdv_escape($r['gender'])
+            . '</td><td data-label="Officers involved">' . jdv_escape($r['officers']) . '</td><td data-label="Story">' . $story . '</td></tr>';
     }
     $html .= '</tbody></table></div>';
     if (!$result['match_count']) $html .= '<p>No records match these filters.</p>';
-    foreach (['Previous'=>$batch['number'] - 1, 'Next'=>$batch['number'] + 1] as $label=>$number) {
-        if ($number < 1 || $number > $batch['total']) continue;
-        $link = ['view'=>'plain'];
-        foreach (['from','to','race','gender','state','age_min','age_max'] as $key) {
-            if ($q[$key] !== null && $q[$key] !== []) $link[$key] = $q[$key];
-        }
-        $link['batch'] = $number;
-        $html .= '<a href="?' . jdv_escape(http_build_query($link, '', '&', PHP_QUERY_RFC3986)) . '">' . $label . '</a> ';
-    }
+    $html .= $paging;
     if ($result['stale']) {
-        $html .= '<p>Source data is stale. Last good: ' . jdv_escape((string)($result['stale']['last_good_at'] ?? 'not stated'))
-            . ' · ' . jdv_escape((string)($result['stale']['reason'] ?? '')) . '</p>';
+        $stale = $result['stale'];
+        if (($stale['reason'] ?? '') === 'source_behind' && !empty($stale['source_newest'])) {
+            $html .= "<p>The source file's newest record is dated " . jdv_escape(substr($stale['source_newest'], 0, 10))
+                . (!empty($stale['last_good_at']) ? '; last checked ' . jdv_escape(substr($stale['last_good_at'], 0, 10)) : '') . '.</p>';
+        } else {
+            $html .= '<p>Source data is stale. Last good: ' . jdv_escape((string)($stale['last_good_at'] ?? 'not stated'))
+                . ' · ' . jdv_escape((string)($stale['reason'] ?? '')) . '</p>';
+        }
     }
     $html .= '<p>Source: ' . jdv_escape((string)($result['source']->name ?? '')) . ' · ' . jdv_escape((string)$result['credit']) . '</p>';
     return $html . $list;
@@ -649,7 +704,7 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
     }
 
     if ($slug === 'police-murders') {
-        $mainBody = jdv_police_plain($exhibit) . $honestyBlock;
+        $mainBody = '<div class="plain-view">' . jdv_police_plain($exhibit) . $honestyBlock . '</div>';
     } elseif ($dataPath === '' && $slug !== 'police-murders') {
         $mainBody = <<<HTML
     <div class="plain-pending-shell">
@@ -662,108 +717,11 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
     </div>
 HTML;
     } else {
-        $roomList = '';
-        $police = $slug === 'police-murders' ? jdv_police_rooms() : null;
-        if ($police !== null) {
-            $roomList = jdv_police_room_list($police['entries']);
-            $dataPath = $police['path'] ?? '';
-        }
-        $records = $dataPath !== '' ? jdv_read_exhibit_json($dataPath) : null;
-        if ($police !== null && $police['selected'] === null) {
-            $mainBody = $roomList . '<p>' . jdv_escape($police['message']) . '</p>';
-        } elseif ($records === null) {
-            $mainBody = <<<HTML
-    <div class="plain-pending-shell">
-      <section class="plain-pending-card" aria-label="Data unavailable">
-        <h2 class="plain-pending-heading">Data file unavailable</h2>
-        <p class="plain-pending-note">The data file for <strong>{$titleEsc}</strong> could not be read right now. No placeholder records are shown.</p>
-        {$honestyBlock}
-      </section>
-    </div>
-HTML;
-        } else {
-            // Stable sort by date descending (preserving file order for equal dates)
-            $indexed = [];
-            foreach (array_values($records) as $idx => $rec) {
-                if (is_array($rec)) {
-                    $indexed[] = ['idx' => $idx, 'rec' => $rec];
-                }
-            }
-            usort($indexed, static function (array $a, array $b): int {
-                $dateA = (string) ($a['rec']['date'] ?? '');
-                $dateB = (string) ($b['rec']['date'] ?? '');
-                $cmp = strcmp($dateB, $dateA);
-                return $cmp !== 0 ? $cmp : ($a['idx'] <=> $b['idx']);
-            });
-
-            $count = count($indexed);
-            $countLabel = $count . ' ' . ($count === 1 ? 'record' : 'records');
-            $dates = [];
-            foreach ($indexed as $item) {
-                $d = trim((string) ($item['rec']['date'] ?? ''));
-                if ($d !== '') {
-                    $dates[] = $d;
-                }
-            }
-            $windowSpan = '';
-            if ($dates !== []) {
-                sort($dates);
-                $minDateEsc = jdv_escape($dates[0]);
-                $maxDateEsc = jdv_escape($dates[count($dates) - 1]);
-                $windowSpan = '<span>Window: ' . $minDateEsc . ' to ' . $maxDateEsc . '</span>';
-            }
-
-            $tbodyHtml = '';
-            foreach ($indexed as $item) {
-                $rec = $item['rec'];
-                $nameRaw = trim((string) ($rec['name'] ?? ''));
-                $nameEsc = jdv_escape($nameRaw !== '' ? $nameRaw : 'Name withheld');
-                $dateRaw = trim((string) ($rec['date'] ?? ''));
-                $dateEsc = jdv_escape($dateRaw);
-                $dateCell = $dateRaw !== ''
-                    ? '<time datetime="' . $dateEsc . '">' . $dateEsc . '</time>'
-                    : '';
-                $cityEsc = jdv_escape((string) ($rec['city'] ?? ''));
-                $stateEsc = jdv_escape((string) ($rec['state'] ?? ''));
-
-                $tbodyHtml .= <<<HTML
-            <tr>
-              <th scope="row">{$nameEsc}</th>
-              <td>{$dateCell}</td>
-              <td>{$cityEsc}</td>
-              <td>{$stateEsc}</td>
-            </tr>
-
-HTML;
-            }
-
-            $mainBody = $roomList . <<<HTML
-    <div class="plain-view">
-      <div class="plain-view-summary">
-        <strong>{$countLabel}</strong>
-        {$windowSpan}
-        <span>Plain view (server-rendered, no JavaScript)</span>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="plain-table-caption" class="plain-table-wrap">
-        <table class="plain-table">
-          <caption id="plain-table-caption">{$titleEsc} records</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Date</th>
-              <th scope="col">City</th>
-              <th scope="col">State</th>
-            </tr>
-          </thead>
-          <tbody>
-{$tbodyHtml}          </tbody>
-        </table>
-      </div>
-      {$honestyBlock}
-    </div>
-HTML;
-        }
+        $mainBody = '<section class="plain-pending-card"><h2>Data file unavailable</h2><p>The data file for <strong>'
+            . $titleEsc . '</strong> could not be read right now. No placeholder records are shown.</p>'
+            . $honestyBlock . '</section>';
     }
+    $exhibitLink = jdv_exhibit_link($exhibit);
 
     http_response_code(200);
     header('Content-Type: text/html; charset=utf-8');
@@ -793,6 +751,7 @@ HTML;
   </section>
   <main id="exhibit-root" class="exhibit-root plain-root">
 {$mainBody}
+    {$exhibitLink}
   </main>
 {$footer}
 </body>
@@ -807,6 +766,10 @@ $isEmbed = false;
 $isPlain = isset($_GET['view']) && is_string($_GET['view']) && strtolower(trim($_GET['view'])) === 'plain';
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $requestPath = is_string($requestPath) ? trim($requestPath, '/') : '';
+if ($requestPath === 'data-sources') {
+    header('Location: /sources', true, 301);
+    exit;
+}
 
 if (isset($_GET['slug']) && is_string($_GET['slug']) && $_GET['slug'] !== '') {
     $slug = trim($_GET['slug']);

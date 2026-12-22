@@ -534,7 +534,12 @@ body.is-embed .exhibit-root {
   }
 
   .plain-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .plain-table tbody tr {
@@ -552,20 +557,8 @@ body.is-embed .exhibit-root {
     border-bottom: 0;
   }
 
-  .plain-table tbody td:nth-child(2)::before {
-    content: var(--label-date) ": ";
-    font-weight: 600;
-    color: var(--text-muted);
-  }
-
-  .plain-table tbody td:nth-child(3)::before {
-    content: var(--label-city) ": ";
-    font-weight: 600;
-    color: var(--text-muted);
-  }
-
-  .plain-table tbody td:nth-child(4)::before {
-    content: var(--label-state) ": ";
+  .plain-table tbody td[data-label]::before {
+    content: attr(data-label) ": ";
     font-weight: 600;
     color: var(--text-muted);
   }
@@ -615,4 +608,77 @@ body.is-embed .exhibit-root {
 
 .plain-pending-card .plain-view-note {
   background: var(--bg);
+}
+
+.exhibit-return-link {
+  display: inline-block;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.plain-root > .exhibit-return-link {
+  margin: 1rem;
+}
+
+.plain-filters fieldset {
+  margin-block: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.plain-filters label,
+.plain-batches {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem;
+}
+
+.plain-batches {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.plain-scope {
+  color: var(--text-muted);
+  font-size: 0.85em;
+}
+
+.plain-switch input {
+  appearance: none;
+  width: 2rem;
+  height: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.plain-switch input::before {
+  content: "";
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0.1rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.plain-switch input:checked {
+  background: var(--accent);
+}
+
+.plain-switch input:checked::before {
+  margin-inline-start: 1rem;
+  background: var(--text);
+}
+
+.plain-switch input:focus-visible,
+.plain-filters summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
