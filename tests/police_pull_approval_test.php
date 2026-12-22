@@ -669,9 +669,83 @@ try {
     check($noPhoto !== null, 'No approved no-photo fixture');
     $nextRows = array_merge($rowsD, [$extra(['name'=>'Reach publish fixture', 'date'=>'2026-08-06',
         'city'=>'Fixture city', 'state'=>'TX', 'article_url'=>'https://example.test/reach'])]);
+    $uniqueUrl = 'https://example.test/unique-photo';
+    $uniqueName = sha1($uniqueUrl) . '.' . pathinfo($photoTargets[0]['path'], PATHINFO_EXTENSION);
+    foreach ($nextRows as &$row) if ($row['name'] === 'Early fixture') $row['image_url'] = $uniqueUrl;
+    unset($row);
+    $reachCache = static function (string $url, string $dir) use ($uniqueUrl, $uniqueName, $photoTargets, $localCache): ?string {
+        if ($url !== $uniqueUrl) return $localCache($url, $dir);
+        if (!is_dir($dir)) mkdir($dir, 0700, true);
+        copy($photoTargets[0]['path'], "$dir/$uniqueName");
+        return "/data/img/police/$uniqueName";
+    };
     $writeCsv("$tmp/reach.csv", $nextRows);
-    $reachPull = jdv_build_police_data("$tmp/reach.csv", "$live/police-latest-week.json", $pending, $localCache);
+    $reachPull = jdv_build_police_data("$tmp/reach.csv", "$live/police-latest-week.json", $pending, $reachCache);
+    police_approve_pull($reachPull['pull_id'], $live, $pending, false, $noop);
     $nextIds = [$reachPull['pull_id'], $pullD['pull_id']];
+    // Submit the actual forms from the approved-record search and withhold list.
+    $formFields = static function (string $html, string $button, string $key, ?string $kind = null): array {
+        preg_match_all('~<form\\b[^>]*>(.*?)</form>~s', $html, $forms);
+        foreach ($forms[1] as $form) {
+            if (!str_contains($form, '>' . $button . '</button>')) continue;
+            preg_match_all('~<input type="hidden" name="([^"]+)" value="([^"]*)">~', $form, $inputs, PREG_SET_ORDER);
+            $fields = [];
+            foreach ($inputs as $input) $fields[$input[1]] = html_entity_decode($input[2], ENT_QUOTES, 'UTF-8');
+            if (($fields['key'] ?? '') === $key && ($kind === null || ($fields['kind'] ?? '') === $kind)) return $fields;
+        }
+        throw new RuntimeException("Missing rendered $button form");
+    };
+    $photoName = 'Early fixture';
+    $photoKey = null;
+    foreach (store_records($live) as $row) if ($row['record']->name === $photoName) $photoKey = $row['key'];
+    check(is_string($photoKey), 'Approved photo key missing');
+    $photoUrl = $uniqueUrl;
+    $photoFile = "$live/img/police/$uniqueName";
+    [$status, $body] = $http('/owner-admin/?v=pending&search=1&term=' . rawurlencode($photoName), 'GET', [], $cookie);
+    check($status === 200 && is_file($photoFile), 'Approved photo fixture');
+    $photoForm = $formFields($body, 'Withhold photo', $photoKey, 'photo');
+    $recordForm = $formFields($body, 'Withhold record', $photoKey, 'record');
+    [$status] = $http('/owner-admin/', 'POST', $photoForm, $cookie, "http://$addr");
+    check($status === 303, 'Photo withhold redirect');
+    $assertPhoto = static function (bool $held) use ($live, $photoKey, $photoName, $photoFile, $photoUrl): void {
+        clearstatcache(true);
+        $records = array_values(array_filter(store_records($live), static fn($r) => $r['key'] === $photoKey));
+        check(count($records) === 1, 'Photo-only act removed the record');
+        $record = $records[0]['record'];
+        check($held ? (!isset($record->image_cached) && $record->image_url === '') : isset($record->image_cached),
+            'Photo fields do not match hold');
+        check(is_file($photoFile) === !$held, 'Public photo file does not match hold');
+        [, $rows] = query_full($live);
+        $served = array_values(array_filter($rows, static fn($row) => $row['name'] === $photoName));
+        check(count($served) === 1 && isset($served[0]['image_cached']) === !$held, 'Query photo does not match hold');
+        foreach (['json', 'csv'] as $ext) {
+            $export = file_get_contents("$live/police-all-records.$ext");
+            check(str_contains($export, $photoName), 'Record missing from all-records');
+            check(!$held || !str_contains($export, $photoUrl), 'Withheld photo URL remains');
+        }
+    };
+    $assertPhoto(true);
+    police_approve_pull($reachPull['pull_id'], $live, $pending, false, $noop);
+    $assertPhoto(true);
+    passed('approved photo only: rendered act removes photo, keeps record and exports through next approval');
+
+    // Both kinds may share a key. Resolving the record must leave the photo held.
+    [$status] = $http('/owner-admin/', 'POST', $recordForm, $cookie, "http://$addr");
+    clearstatcache(true);
+    check($status === 303 && !isset(store_keys(store_records($live))[$photoKey]) && !is_file($photoFile),
+        'Record hold must remove both');
+    [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+    $resolveRecord = $formFields($body, 'Resolve', $photoKey, 'record');
+    $resolvePhoto = $formFields($body, 'Resolve', $photoKey, 'photo');
+    [$status] = $http('/owner-admin/', 'POST', $resolveRecord, $cookie, "http://$addr");
+    check($status === 303, 'Record resolve redirect');
+    $assertPhoto(true);
+    [$status] = $http('/owner-admin/', 'POST', $resolvePhoto, $cookie, "http://$addr");
+    check($status === 303, 'Photo resolve redirect');
+    $assertPhoto(false);
+    police_approve_pull($reachPull['pull_id'], $live, $pending, false, $noop);
+    $assertPhoto(false);
+    passed('record hold removes both; kind-specific resolves preserve the other hold and restore photo on next approval');
     foreach (['Early fixture', $noPhoto] as $name) {
         $target = array_values(array_filter(store_records($live), static fn($row) => $row['record']->name === $name));
         check(count($target) === 1, 'Unique fixture');

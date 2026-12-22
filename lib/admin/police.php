@@ -224,14 +224,18 @@ function jdv_admin_police_reach(string $dataDir, array $query): string
     $body .= '<p>Matches: ' . $total . ' · batch ' . $number . ' of ' . $pages . '</p>';
     $csrf = jdv_admin_escape(jdv_admin_csrf());
     foreach (array_slice($matches, ($number - 1) * 20, 20) as $item) {
-        $body .= '<section class="pending-card"><h3>' . jdv_admin_escape(police_record_label($item['record']))
-            . '</h3><form method="post" action="/owner-admin/">'
+        $body .= '<section class="pending-card"><h3>' . jdv_admin_escape(police_record_label($item['record'])) . '</h3>';
+        $kinds = police_photo_name($item['record']) === null ? ['record'] : ['photo', 'record'];
+        foreach ($kinds as $kind) {
+            $body .= '<form method="post" action="/owner-admin/">'
             . '<input type="hidden" name="action" value="withhold">'
             . '<input type="hidden" name="csrf" value="' . $csrf . '">'
-            . '<input type="hidden" name="kind" value="record">'
+            . '<input type="hidden" name="kind" value="' . $kind . '">'
             . '<input type="hidden" name="key" value="' . jdv_admin_escape($item['key']) . '">'
             . '<input type="hidden" name="pending" value="1">'
-            . '<button type="submit">Withhold record</button></form></section>';
+            . '<button type="submit">Withhold ' . $kind . '</button></form>';
+        }
+        $body .= '</section>';
     }
     foreach (['Previous batch'=>$number - 1, 'Next batch'=>$number + 1] as $label => $target) {
         if ($target < 1 || $target > $pages) continue;
@@ -242,7 +246,8 @@ function jdv_admin_police_reach(string $dataDir, array $query): string
     return $body . '</section>';
 }
 
-function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update = null, ?callable $log = null): array
+function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update = null, ?callable $log = null,
+    ?string $kind = null): array
 {
     $config ??= jdv_admin_config();
     $update ??= static function (): void {
@@ -251,7 +256,7 @@ function jdv_admin_resolve(string $key, ?array $config = null, ?callable $update
     };
     $log ??= static fn($action, $target, $result, $detail) => jdv_admin_police_log(jdv_get_pdo(), $action, $target, $result, $detail);
     return jdv_admin_withhold_result('resolve', substr($key, 0, 12),
-        static fn() => police_withhold_apply($config['data_dir'], $config['pending_dir'], [], [$key], false, $update), $log);
+        static fn() => police_withhold_apply($config['data_dir'], $config['pending_dir'], [], [$key], false, $update, null, $kind), $log);
 }
 
 function jdv_admin_photo_path(array $config, string $pull, string $name): ?string
@@ -346,6 +351,7 @@ function jdv_admin_pending_page(array $config): void
                 $body .= '<p>' . jdv_admin_escape($entry->kind) . ' · ' . jdv_admin_escape($entry->label)
                     . ' · <form method="post" action="/owner-admin/"><input type="hidden" name="action" value="resolve">'
                     . '<input type="hidden" name="csrf" value="' . jdv_admin_escape(jdv_admin_csrf()) . '">'
+                    . '<input type="hidden" name="kind" value="' . jdv_admin_escape($entry->kind) . '">'
                     . '<input type="hidden" name="key" value="' . jdv_admin_escape($entry->key) . '">'
                     . '<button type="submit">Resolve</button></form></p>';
             }
@@ -454,7 +460,7 @@ function jdv_admin_police_routes(): void
             if (($_POST['action'] ?? '') === 'withhold') {
                 $kind = $_POST['kind'] ?? '';
                 $key = isset($_POST['key']) && is_string($_POST["key"]) ? $key_guard($_POST["key"]) : null;
-                $pending = ($_POST['pending'] ?? '') === '1' && $kind === 'record';
+                $pending = ($_POST['pending'] ?? '') === '1' && in_array($kind, ['record', 'photo'], true);
                 $pull = isset($_POST['pull']) && is_string($_POST["pull"]) ? $pull_guard($_POST["pull"]) : null;
                 if (!in_array($kind, ['record', 'photo'], true) || $key === null || (!$pending && $pull === null)) {
                     jdv_admin_not_found('/owner-admin/');
@@ -470,9 +476,14 @@ function jdv_admin_police_routes(): void
                 exit;
             }
             $key = isset($_POST['key']) && is_string($_POST["key"]) ? $key_guard($_POST["key"]) : null;
-            if ($key === null) { jdv_admin_not_found('/owner-admin/'); exit; }
-            $out = jdv_admin_resolve($key, $config);
-            $_SESSION['police_result'] = ['pull'=>'', 'retry_fields'=>['action'=>'resolve', 'key'=>$key]] + $out;
+            $kind = $_POST['kind'] ?? null;
+            if ($key === null || ($kind !== null && !in_array($kind, ['record', 'photo'], true))) {
+                jdv_admin_not_found('/owner-admin/'); exit;
+            }
+            $out = jdv_admin_resolve($key, $config, null, null, $kind);
+            $retry = ['action'=>'resolve', 'key'=>$key];
+            if ($kind !== null) $retry['kind'] = $kind;
+            $_SESSION['police_result'] = ['pull'=>'', 'retry_fields'=>$retry] + $out;
             header('Location: /owner-admin/?v=pending', true, 303);
             exit;
         }

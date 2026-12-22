@@ -748,9 +748,11 @@ function police_approve_pull(string $pullId, string $live, string $pending, bool
 }
 
 function police_withhold_apply(string $live, string $pending, array $add, array $remove, bool $dry,
-    callable $update, ?callable $writer = null): string
+    callable $update, ?callable $writer = null, ?string $removeKind = null): string
 {
     if (!is_dir($live)) throw new RuntimeException('Live directory missing');
+    if ($removeKind !== null && !in_array($removeKind, ['record', 'photo'], true))
+        throw new RuntimeException('Invalid withhold kind');
     $lock = fopen(sys_get_temp_dir() . '/jdv-approve-' . hash('sha256', realpath($live)), 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Approval locked');
     try {
@@ -764,7 +766,7 @@ function police_withhold_apply(string $live, string $pending, array $add, array 
         $newEntries = [];
         $seen = [];
         foreach ($entries as $entry)
-            if (!isset($removeKeys[$entry->key])) {
+            if (!isset($removeKeys[$entry->key]) || ($removeKind !== null && $entry->kind !== $removeKind)) {
                 $newEntries[] = $entry;
                 $seen[$entry->kind . ':' . $entry->key] = true;
             }
