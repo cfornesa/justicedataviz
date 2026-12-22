@@ -101,6 +101,44 @@ try {
     }
     check($n > 0 && !is_dir("$live/img"), 'Live photo or no pending photos');
     passed("photos: $n local fixture photos in pending only");
+    // Three additional cached photos after a two-record approval.
+    require_once dirname(__DIR__) . '/lib/admin/police.php';
+    $photoRows = [];
+    $imageFile = array_values($images)[0];
+    for ($i = 0; $i < 5; $i++) {
+        $row = $rows[0];
+        $row['name'] = 'Photo fixture ' . $i;
+        $row['image_url'] = 'https://example.invalid/photo-' . $i;
+        $hash = sha1($row['image_url']);
+        $file = "$tmp/$hash.jpg";
+        copy($imageFile, $file);
+        $images[$row['image_url']] = $file;
+        $photoRows[] = $row;
+    }
+    $cache = static function (string $url, string $dir) use ($images): ?string {
+        if (!isset($images[$url])) return null;
+        $name = basename($images[$url]);
+        if (!is_dir($dir)) mkdir($dir, 0700, true);
+        copy($images[$url], "$dir/$name");
+        return "/data/img/police/$name";
+    };
+    foreach ([2, 5] as $size) {
+        $fh = fopen("$tmp/photos-$size.csv", 'w');
+        fputcsv($fh, $fields, ',', '"', '');
+        foreach (array_slice($photoRows, 0, $size) as $row)
+            fputcsv($fh, array_map(static fn($k) => $row[$k] ?? '', $fields), ',', '"', '');
+        fclose($fh);
+    }
+    mkdir("$tmp/photo-live");
+    $first = jdv_build_police_data("$tmp/photos-2.csv", "$tmp/photo-live/police-latest-week.json", "$tmp/photo-pending", $cache);
+    police_approve_pull($first['pull_id'], "$tmp/photo-live", "$tmp/photo-pending", false, static function (): void {});
+    $second = jdv_build_police_data("$tmp/photos-5.csv", "$tmp/photo-live/police-latest-week.json", "$tmp/photo-pending", $cache);
+    $cards = jdv_admin_police_pending(['data_dir'=>"$tmp/photo-live", 'pending_dir'=>"$tmp/photo-pending"]);
+    $card = array_values(array_filter($cards, static fn($r) => $r['pull'] === $second['pull_id']))[0];
+    check($second['photos'] === 5 && $second['new_photos'] === 3 && $card['photos'] === 3,
+        'Card must count new photos, not all photos');
+    passed('new-photo count: three new photos out of five');
+
     $baseArgs = ["--source=$tmp/plain.csv", "--output=$live/police-latest-week.json", "--pending=$tmp/week-pending"];
     [$code, $out] = cli('build_police_data.php', [...$baseArgs, '--week=2026-08-03']);
     $pullDirs = glob("$tmp/week-pending/pulls/pull-*", GLOB_ONLYDIR) ?: [];

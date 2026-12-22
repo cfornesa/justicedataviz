@@ -300,7 +300,16 @@ if (root) {
   async function readMeta() {
     const response = await fetch(endpoint + '?exhibit=police-murders&meta=1', { cache: 'no-cache' });
     if (!response.ok) throw new Error('meta unavailable');
-    return response.json();
+    const meta = await response.json();
+    try {
+      const statusResponse = await fetch('/data/status/police-murders.json', { cache: 'no-cache' });
+      const status = statusResponse.ok ? await statusResponse.json() : null;
+      if (status?.schema === 'jdv-status/1' && /^\d{4}-\d{2}-\d{2}$/.test(status.source_newest || ''))
+        meta.pulled_source_date = status.source_newest;
+    } catch {
+      // A missing status cannot establish that a pull is waiting.
+    }
+    return meta;
   }
   async function fetchJson(url, signal) {
     const response = await fetch(url, { signal, cache: 'no-cache' });
@@ -337,7 +346,7 @@ if (root) {
     if (bounds.start && bounds.end) parts.push(bounds.start + ' to ' + bounds.end);
     if (meta.source_max_date) parts.push("Source file's newest date: " + meta.source_max_date);
     if (meta.pulled_at) parts.push('Pull date: ' + String(meta.pulled_at).slice(0, 10));
-    if (meta.source_max_date && bounds.end && meta.source_max_date > bounds.end) parts.push('A newer pull awaits review');
+    if (meta.pulled_source_date && meta.source_max_date && meta.pulled_source_date > meta.source_max_date) parts.push('A newer pull awaits review');
     els.range.textContent = parts.join(' · ');
   }
   function paintSlider() {

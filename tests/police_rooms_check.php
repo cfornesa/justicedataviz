@@ -144,7 +144,7 @@ class Element {
   get options() { return this.children; }
   querySelectorAll() { return []; }
 }
-async function run(search, expected, message) {
+async function run(search, expected, message, statusDate, newer) {
   const nodes = new Map();
   const node = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
   const root = node('root');
@@ -164,7 +164,7 @@ async function run(search, expected, message) {
   const orderedWeeks = [...weeks].sort();
   const newestEnd = new Date(orderedWeeks[orderedWeeks.length - 1] + 'T00:00:00Z');
   newestEnd.setUTCDate(newestEnd.getUTCDate() + 6);
-  const meta = {coverage:{start:orderedWeeks[0], end:newestEnd.toISOString().slice(0,10)},
+  const meta = {source_max_date:'2026-09-15', coverage:{start:orderedWeeks[0], end:newestEnd.toISOString().slice(0,10)},
     approved_weeks:weeks, approved_months:[...new Set(weeks.map(w => w.slice(0,7)))],
     facets:{race:[{value:'Unknown race',count:2}],gender:[],state:[]}, store_version:'abc'};
   const location = {search, origin:'https://fixture.test', href:'https://fixture.test/police-murders' + search};
@@ -176,6 +176,8 @@ async function run(search, expected, message) {
     }}, URL, URLSearchParams,
     fetch:async path => {
       const url = new URL(path, location.origin);
+      if (url.pathname === '/data/status/police-murders.json')
+        return {ok:true,json:async () => ({schema:'jdv-status/1',source_newest:statusDate || '2026-09-15'})};
       calls.push(url);
       const data = url.searchParams.has('meta') ? meta : {store_version:'abc',
         records:[{name:'Fixture'}], match_count:1, period_count:1,
@@ -190,6 +192,8 @@ async function run(search, expected, message) {
       return {setQuery:options.source.load};
     }})};
   await vm.runInNewContext('(async () => {' + src + '})()', context);
+  if (statusDate && node('[data-pm-range]').textContent.includes('A newer pull awaits review') !== newer)
+    throw Error('range statement ' + statusDate);
   if (message) {
     if (!mounted || initialState !== null || calls.length !== 1 || !calls[0].searchParams.has('meta') ||
         root.querySelector('[data-pm-notice]').textContent !== message) throw Error('invalid room ' + search);
@@ -205,6 +209,8 @@ async function run(search, expected, message) {
 }
 (async () => {
   await run('');
+  await run('', null, null, '2026-09-17', true);
+  await run('', null, null, '2026-09-15', false);
   await run('?room=2026-08-03', ['2026-08-03','2026-08-09']);
   for (const value of ['2026-08-10','../x','2026-8-1','<script>'])
     await run('?room=' + encodeURIComponent(value), null, 'This room is not approved or does not exist');
@@ -236,6 +242,22 @@ NODE;
     writeJson("$data/police-latest-week.json", ['records'=>[['name'=>'Fixture C']]]);
     $html = render('view=plain&room=2026-08-03');
     check(!preg_match('/date_of_birth|birth.date|date of birth/i', $html), '7 no birth field in rendered Plain View');
+    // The approved source can include a wholly withheld week beyond the last public room.
+    $weekPath = "$data/police-week-2026-09-07.json";
+    $week = json_decode(file_get_contents($weekPath), true, 512, JSON_THROW_ON_ERROR);
+    $week['source']['max_incident_date'] = '2026-09-15';
+    $week['totals']['all_time_through'] = '2026-09-15';
+    file_put_contents($weekPath, json_encode($week, JSON_THROW_ON_ERROR));
+    copy($weekPath, "$data/police-latest-week.json");
+    $entries[1]['sha256'] = hash_file('sha256', $weekPath);
+    writeJson("$data/police-rooms.json", ['records'=>$entries]);
+    mkdir("$data/status");
+    foreach (['2026-09-17'=>true, '2026-09-15'=>false] as $date=>$waiting) {
+        file_put_contents("$data/status/police-murders.json", json_encode([
+            'schema'=>'jdv-status/1', 'source_newest'=>$date], JSON_THROW_ON_ERROR));
+        check(str_contains(render('view=plain'), 'A newer pull awaits review') === $waiting,
+            'Plain View waiting statement ' . $date);
+    }
     $base = 'f8a5c1573e211a9a78e41c06a0794b297b398bc1';
     $changed = shell_exec('git -C ' . escapeshellarg($root) . ' diff --name-only ' . $base);
     check(is_string($changed) && !str_contains($changed, 'public/assets/engine/'), '8 engine unchanged');

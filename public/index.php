@@ -624,7 +624,14 @@ function jdv_police_plain(array $exhibit): string
         ? jdv_escape($coverage['start'] . ' to ' . $coverage['end']) : '';
     if ($meta['source_max_date']) $range .= " · Source file's newest date: " . jdv_escape($meta['source_max_date']);
     if ($meta['pulled_at']) $range .= ' · Pull date: ' . jdv_escape(substr($meta['pulled_at'], 0, 10));
-    if ($meta['source_max_date'] && $coverage['end'] && $meta['source_max_date'] > $coverage['end']) $range .= ' · A newer pull awaits review';
+    $status = null;
+    try {
+        $status = jdv_status_read($dir, 'police-murders');
+    } catch (Throwable) {
+    }
+    if (($status->schema ?? null) === 'jdv-status/1' && jdv_date($status->source_newest ?? null)
+        && $meta['source_max_date'] && $status->source_newest > $meta['source_max_date'])
+        $range .= ' · A newer pull awaits review';
     $html = $error . '<p>' . $result['match_count'] . ' matches of ' . $result['totals']['approved_records']
         . ' approved records</p><p>' . $range . '</p>' . $form . $paging;
     $html .= '<p>Showing records ' . $batch['first'] . ' to ' . $batch['last'] . ' of ' . $result['match_count'] . ' matches</p>';

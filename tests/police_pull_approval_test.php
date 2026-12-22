@@ -512,7 +512,8 @@ try {
         police_withhold_apply($adminLive, $adminPending, [$entry], [], false, $stampFailure);
         throw new LogicException('Withhold stamp did not throw');
     } catch (RuntimeException $e) {
-        check(str_contains($e->getMessage(), 'Withhold recorded'), 'Withhold stamp result');
+        check($e->getMessage() === 'Withhold recorded; public files updated; database stamp failed; press Retry',
+            'Withhold stamp result');
     }
     check(in_array($firstKey, array_column(police_withholds_read($adminPending)->entries, 'key'), true),
         'Withhold lost on stamp failure');
@@ -528,7 +529,8 @@ try {
         police_withhold_apply($adminLive, $adminPending, [], [$firstKey], false, $stampFailure);
         throw new LogicException('Resolve stamp did not throw');
     } catch (RuntimeException $e) {
-        check(str_contains($e->getMessage(), 'Resolve recorded'), 'Resolve stamp result');
+        check($e->getMessage() === 'Resolve recorded; public files updated; database stamp failed; press Retry',
+            'Resolve stamp result');
     }
     check(!in_array($firstKey, array_column(police_withholds_read($adminPending)->entries, 'key'), true),
         'Resolve lost on stamp failure');
@@ -723,7 +725,7 @@ try {
     check($status === 303 && in_array($firstKey, array_column(police_withholds_read($pending)->entries, 'key'), true),
         'Withhold retry did not record');
     [$status, $body] = $http('/owner-admin/?v=photos&pull=' . $idA, 'GET', [], $cookie);
-    check($status === 200 && str_contains($body, 'Withhold recorded; publication incomplete; press Retry')
+    check($status === 200 && str_contains($body, 'Withhold recorded; public files updated; database stamp failed; press Retry')
         && str_contains($body, '>Retry</button>'), 'Database outage hid retry');
     passed('rendered withhold failure and retry survive a lock and database outage');
 

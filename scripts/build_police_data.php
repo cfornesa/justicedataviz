@@ -489,6 +489,13 @@ function jdv_police_record_row(array $record): array
     ];
 }
 
+function jdv_police_change_kind(array $record, array $approved): ?string
+{
+    $key = jdv_police_record_key($record);
+    if (!array_key_exists($key, $approved)) return 'new';
+    return $approved[$key] !== implode("\x1f", jdv_police_record_row($record)) ? 'changed' : null;
+}
+
 // Approved records of the live store, keyed by record key. A week file that
 // is missing or unreadable contributes nothing; its records surface as added
 // in the next candidate, which is the honest direction.
@@ -749,6 +756,9 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
         foreach ($pull['records'] as $record) {
             $candidate[jdv_police_record_key($record)] = implode("\x1f", jdv_police_record_row($record));
         }
+        $newPhotos = 0;
+        foreach ($pull['records'] as $record)
+            if (isset($record['image_cached']) && jdv_police_change_kind($record, $approved) !== null) $newPhotos++;
         $added = count(array_diff_key($candidate, $approved));
         $removed = count(array_diff_key($approved, $candidate));
         $changed = 0;
@@ -881,7 +891,7 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
             'coverage'=>(object) ['start'=>$pull['min'], 'end'=>$pull['max']],
             'counts'=>(object) ['records'=>count($pull['records']), 'undated'=>$pull['undated'], 'weeks'=>count($entries)],
             'diff'=>(object) ['approved_records'=>$approvedCount, 'added'=>$added, 'removed'=>$removed,
-                'changed'=>$changed, 'short_pull'=>$short],
+                'changed'=>$changed, 'short_pull'=>$short, 'new_photos'=>$newPhotos],
             'photos'=>(object) ['count'=>$pull['photo_count'], 'fetched'=>$pull['photos_fetched'],
                 'failed'=>$pull['photos_failed']],
             'total_bytes'=>$totalBytes,
@@ -986,7 +996,7 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
             'records'=>count($pull['records']), 'weeks'=>count($entries), 'undated'=>$pull['undated'],
             'coverage_start'=>$pull['min'], 'coverage_end'=>$pull['max'],
             'max_source_date'=>$pull['max'], 'source_sha256'=>$pull['source_sha256'], 'route'=>$pull['route'],
-            'photos'=>$pull['photo_count'], 'photos_fetched'=>$pull['photos_fetched'], 'photos_failed'=>$pull['photos_failed'],
+            'photos'=>$pull['photo_count'], 'new_photos'=>$newPhotos, 'photos_fetched'=>$pull['photos_fetched'], 'photos_failed'=>$pull['photos_failed'],
             'approved_records'=>$approvedCount, 'added'=>$added, 'removed'=>$removed, 'changed'=>$changed,
             'short_pull'=>$short, 'total_bytes'=>$totalBytes,
         ];

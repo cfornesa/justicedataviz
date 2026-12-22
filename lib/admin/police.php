@@ -18,6 +18,7 @@ function jdv_admin_police_pending(array $config): array
     } catch (Throwable) {
         $holds = [];
     }
+    $approvedRecords = jdv_police_approved_records($config['data_dir']);
     $rows = [];
     foreach (glob($config['pending_dir'] . '/pulls/pull-*', GLOB_ONLYDIR) ?: [] as $dir) {
         $pullId = basename($dir);
@@ -36,11 +37,13 @@ function jdv_admin_police_pending(array $config): array
             $row['changed'] = $pull['diff']->changed;
             $row['approved_records'] = $pull['diff']->approved_records;
             $row['short_pull'] = $pull['diff']->short_pull;
-            $row['photos'] = $pull['photos'];
+            $row['photos'] = 0;
             $row['duplicates'] = $pull['duplicates'];
             foreach ($pull['weeks'] as $week)
                 foreach ($week->records as $record) {
                     $key = police_record_key($record);
+                    if (police_photo_name($record) !== null
+                        && jdv_police_change_kind((array)$record, $approvedRecords) !== null) $row['photos']++;
                     if (!isset($holds[$key])) continue;
                     foreach ($holds[$key] as $kind)
                         if ($kind === 'record') $row['hold_records']++;
@@ -112,6 +115,8 @@ function jdv_admin_withhold_result(string $action, string $target, callable $ope
         if (!in_array($out['message'], [
             'Withhold not recorded; press Retry', 'Resolve not recorded; press Retry',
             'Withhold recorded; publication incomplete; press Retry', 'Resolve recorded; publication incomplete; press Retry',
+            'Withhold recorded; public files updated; database stamp failed; press Retry',
+            'Resolve recorded; public files updated; database stamp failed; press Retry',
         ], true))
             $out['message'] = ($action === 'resolve' ? 'Resolve' : 'Withhold') . ' not recorded; press Retry';
         $out['retry'] = true;
@@ -377,12 +382,7 @@ function jdv_admin_photos_page(array $config, string $pull, int $page): void
     foreach ($pullData['weeks'] as $week)
         foreach ($week->records as $record) {
             $key = police_record_key($record);
-            $kind = !array_key_exists($key, $approved) ? 'new' : ($approved[$key] !== implode("\x1f", jdv_police_record_row([
-                'name'=>(string)$record->name, 'age'=>(string)$record->age, 'race'=>(string)$record->race,
-                'gender'=>(string)$record->gender, 'image_url'=>(string)$record->image_url,
-                'date'=>(string)$record->date, 'city'=>(string)$record->city, 'state'=>(string)$record->state,
-                'officers'=>(string)$record->officers, 'article_url'=>(string)$record->article_url,
-            ])) ? 'changed' : null);
+            $kind = jdv_police_change_kind((array)$record, $approved);
             if ($kind === null) continue;
             if (police_photo_name($record) === null) continue;
             $items[] = ['record'=>$record, 'key'=>$key, 'kind'=>$kind, 'held'=>isset($holds[$key])];

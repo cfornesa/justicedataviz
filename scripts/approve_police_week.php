@@ -804,6 +804,8 @@ function police_withhold_apply(string $live, string $pending, array $add, array 
             return police_publish($live, $pending, $pullId, $pull['weeks'], $newEntries, $dry,
                 $message . '; database updated', $update, $writer);
         } catch (Throwable $e) {
+            if ($e->getMessage() === 'pull published; database stamp failed; press Retry')
+                throw new RuntimeException($action . ' recorded; public files updated; database stamp failed; press Retry', 0, $e);
             throw new RuntimeException($action . ' recorded; publication incomplete; press Retry', 0, $e);
         }
     } finally {
