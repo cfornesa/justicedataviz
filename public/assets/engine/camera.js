@@ -285,6 +285,9 @@ export function createCameraRig(THREE, canvas, camera, controls, { onTap, onChan
     let pointerId = null;
     let handledClick = false;
     let clickTimer = 0;
+    let holdTimer = 0;
+    let holding = false;
+    let initial = null;
 
     function markHandled() {
       handledClick = true;
@@ -305,17 +308,42 @@ export function createCameraRig(THREE, canvas, camera, controls, { onTap, onChan
       pointerId = event.pointerId;
       button.setPointerCapture(event.pointerId);
       markHandled();
-      startInput(`button:${name}`, name, button);
+      holding = false;
+      initial = { x: camera.position.x, z: camera.position.z, yaw, pitch, height, zoom };
+      holdTimer = window.setTimeout(() => {
+        holding = true;
+        startInput(`button:${name}`, name, button);
+      }, 300);
     });
 
     function finishButtonPointer(event) {
       if (pointerId === null || event.pointerId !== pointerId) return;
+      const rect = button.getBoundingClientRect();
+      const inside = event.type === 'pointerup' && event.clientX >= rect.left && event.clientX <= rect.right
+        && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      window.clearTimeout(holdTimer);
+      if (inside && !holding) actions[name].step();
+      if (!inside && holding && initial) {
+        tween = null;
+        camera.position.x = initial.x;
+        camera.position.z = initial.z;
+        ({ yaw, pitch, height, zoom } = initial);
+        apply();
+      }
+      initial = null;
       pointerId = null;
       stopInput(`button:${name}`);
       releaseClick();
       if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
     }
 
+    listen(button, 'pointermove', (event) => {
+      if (event.pointerId !== pointerId) return;
+      const rect = button.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+        finishButtonPointer(event);
+      }
+    });
     listen(button, 'pointerup', finishButtonPointer);
     listen(button, 'pointercancel', finishButtonPointer);
     listen(button, 'lostpointercapture', finishButtonPointer);
@@ -332,6 +360,7 @@ export function createCameraRig(THREE, canvas, camera, controls, { onTap, onChan
       releaseClick();
     });
     listen(button, 'blur', () => {
+      window.clearTimeout(holdTimer);
       stopInput(`button-key:${name}`);
       stopInput(`button:${name}`);
     });

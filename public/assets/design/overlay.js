@@ -59,6 +59,24 @@ export function createDialogOwner(root) {
   }
 
   function onKeydown(event) {
+    if (event.key === 'Tab' && current?.registration.modal) {
+      const layer = current.registration.element;
+      const items = [...layer.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex="0"]')]
+        .filter((item) => item.getClientRects().length);
+      if (!items.length) {
+        event.preventDefault();
+        return;
+      }
+      if (!layer.contains(document.activeElement) || (event.shiftKey && document.activeElement === items[0])) {
+        event.preventDefault();
+        items[items.length - 1].focus();
+        if (!event.shiftKey) items[0].focus();
+      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+        event.preventDefault();
+        items[0].focus();
+      }
+      return;
+    }
     if (event.key !== 'Escape' || !current || disposed) return;
     event.preventDefault();
     event.stopPropagation();
@@ -116,7 +134,38 @@ export function createOverlayButton({ icon, label, onClick = null, cell = null }
   button.type = 'button';
   button.className = 'jdv-overlay-button';
   button.setAttribute('aria-label', label);
-  button.dataset.jdvTip = label;
+  // A floating label can escape the room's clipping boundary.
+  const tip = document.createElement('span');
+  tip.className = 'jdv-tip';
+  tip.textContent = label;
+  tip.setAttribute('aria-hidden', 'true');
+  let timer = 0;
+  function hideTip() {
+    window.clearTimeout(timer);
+    tip.remove();
+    document.removeEventListener('keydown', dismissTip, true);
+  }
+  function dismissTip(event) {
+    if (event.key === 'Escape') hideTip();
+  }
+  function showTip() {
+    window.clearTimeout(timer);
+    if (!button.isConnected) return;
+    document.body.appendChild(tip);
+    const rect = button.getBoundingClientRect();
+    const bounds = tip.getBoundingClientRect();
+    tip.style.left = Math.max(4, Math.min(rect.left + (rect.width - bounds.width) / 2, innerWidth - bounds.width - 4)) + 'px';
+    tip.style.top = (rect.bottom + bounds.height + 8 < innerHeight ? rect.bottom + 4 : Math.max(4, rect.top - bounds.height - 4)) + 'px';
+    document.addEventListener('keydown', dismissTip, true);
+  }
+  function delayHide() { timer = window.setTimeout(hideTip, 180); }
+  button.addEventListener('mouseenter', showTip);
+  button.addEventListener('mouseleave', delayHide);
+  button.addEventListener('focus', showTip);
+  button.addEventListener('blur', hideTip);
+  button.addEventListener('click', hideTip);
+  tip.addEventListener('mouseenter', () => window.clearTimeout(timer));
+  tip.addEventListener('mouseleave', hideTip);
   if (cell) button.dataset.jdvCell = cell;
   button.innerHTML = iconMarkup(icon);
   if (typeof onClick === 'function') {

@@ -191,7 +191,7 @@ export function createRecordView(root, owner, { onNavigate } = {}) {
       if (recordIndex === null) return;
       const image = document.createElement('img');
       image.className = 'jdv-record-image';
-      image.alt = DEFAULT_IMAGE_NOTE;
+      image.alt = '';
       image.src = profileUrl(variant);
       photoSlot.appendChild(image);
     },

@@ -769,3 +769,27 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Tooltips are rendered above the page so they can be hovered and dismissed. */
+.jdv-overlay-button::after { content: none; }
+.jdv-tip {
+  position: fixed;
+  z-index: 100;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #8593a8;
+  border-radius: 0.35rem;
+  background: #0c1017;
+  color: #fff;
+  font-size: 0.85rem;
+  max-width: calc(100vw - 8px);
+}
+.jdv-record-story a { background: #a83224; text-decoration: underline; }
+.jdv-download-citation a, .jdv-info-source a { text-decoration: underline; }
+.jdv-download-item { flex-wrap: wrap; }
+.jdv-download-meta { white-space: normal; text-align: start; }
+.jdv-overlay-button, .jdv-pill, .jdv-pill-static, .jdv-download-item {
+  border-color: #8794a8;
+}
+.jdv-overlay-button, .jdv-pill, .jdv-pill-static, .jdv-download-item {
+  border-color: #66758a;
+}

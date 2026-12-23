@@ -299,3 +299,23 @@
   .pm-controls > fieldset { flex-basis: auto; }
   .pm-batchnav { justify-content: flex-start; }
 }
+
+.pm-header { background: var(--bg-elevated); color: var(--text); }
+.pm-header button, .pm-header select, .pm-header input {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--text-muted);
+}
+.pm-header a { color: var(--link); }
+.pm-range, .pm-rules, .pm-hint, .pm-scope, .pm-notice { color: var(--text-muted); }
+.pm-controls fieldset, .pm-state-list { border-color: var(--text-muted); }
+.pm-state-list { background: var(--bg); }
+.pm-switch .pm-switch-count { color: var(--text-muted); }
+.pm-slider-track { background: #8794a8; }
+.pm-slider-fill { background: #426fa8; }
+.pm-switch-mark { background: #69788e; }
+.pm-switch[aria-checked="true"] .pm-switch-mark { background: #377445; }
+.pm-header :focus-visible { outline-color: var(--link); }
+.pm-header ~ .jdv-engine { min-height: max(72dvh, 40rem); }
+.pm-switch-mark { border: 1px solid #8794a8; }
+.pm-slider-fill { background: #18385e; }

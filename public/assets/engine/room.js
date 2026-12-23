@@ -193,12 +193,15 @@ export function createRoom(THREE, stage, controls, callbacks) {
   stage.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c1017);
-  scene.fog = new THREE.Fog(0x0c1017, 18, 46);
+  const lightTheme = document.documentElement.dataset.theme === 'light';
+  const background = lightTheme ? 0xe8edf4 : 0x0c1017;
+  const floorColor = lightTheme ? 0xdce3ec : 0x111821;
+  scene.background = new THREE.Color(background);
+  scene.fog = new THREE.Fog(background, 18, 46);
 
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 80);
   const floorGeometry = new THREE.PlaneGeometry(24, 24);
-  const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x111821, roughness: 1 });
+  const floorMaterial = new THREE.MeshStandardMaterial({ color: floorColor, roughness: 1 });
   const floor = new THREE.Mesh(floorGeometry, floorMaterial);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = 0;

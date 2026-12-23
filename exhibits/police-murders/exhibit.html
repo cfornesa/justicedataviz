@@ -40,21 +40,21 @@
       <fieldset class="pm-age">
         <legend>Age</legend>
         <div class="pm-dates">
-          <label>From <input type="number" min="0" max="120" data-pm-age-min></label>
-          <label>To <input type="number" min="0" max="120" data-pm-age-max></label>
+          <label>Age from <input type="number" min="0" max="120" data-pm-age-min></label>
+          <label>Age to <input type="number" min="0" max="120" data-pm-age-max></label>
         </div>
         <p class="pm-hint">Records with no recorded age are hidden while an age is set.</p>
       </fieldset>
       <fieldset class="pm-sortfield">
         <legend>Sort</legend>
-        <select data-pm-sort>
+        <label>Sort records <select data-pm-sort>
           <option value="date_desc">Newest</option>
           <option value="date_asc">Oldest</option>
           <option value="name_asc">Name A to Z</option>
           <option value="name_desc">Name Z to A</option>
           <option value="age_asc">Youngest</option>
           <option value="age_desc">Oldest age</option>
-        </select>
+        </select></label>
       </fieldset>
       <p class="pm-rules">A record is shown only if it matches every group you fill in. Inside a group, it can match any switch you turn on.</p>
       <button type="button" class="pm-reset" data-pm-reset>Reset</button>

@@ -268,3 +268,43 @@
     transition: none !important;
   }
 }
+
+/* Separate the HUD and movement controls at narrow widths and enlarged text. */
+.jdv-engine { min-height: max(60dvh, 36rem); }
+.jdv-engine .jdv-dialog { position: fixed; inset: 0; justify-content: center; padding: 0.75rem; }
+.jdv-engine .jdv-backdrop { position: fixed; }
+.jdv-engine .jdv-dialog-card { max-height: 100%; }
+.jdv-engine .jdv-overlay-cluster {
+  top: auto;
+  bottom: var(--jdv-inset-overlay);
+  transform: none;
+}
+.jdv-engine .jdv-overlay-zoom {
+  top: auto;
+  bottom: var(--jdv-inset-overlay);
+  transform: none;
+}
+.jdv-engine .jdv-lens, .jdv-engine .jdv-count-wall,
+.jdv-engine .jdv-lens-select { border-color: #8794a8; }
+@media (min-width: 900px) {
+  .jdv-engine .jdv-dialog:has(.jdv-record-card) { justify-content: flex-end; }
+  .jdv-engine .jdv-record-card { height: auto; max-height: 90%; }
+}
+@media (max-width: 899.98px) {
+  .jdv-engine .jdv-record-card { height: 100%; }
+}
+@media (max-width: 700px) {
+  .jdv-engine { min-height: max(60dvh, 40rem); }
+  .jdv-hud { max-height: none; }
+}
+
+.jdv-zoom-icon {
+  background: #0c1017;
+  border: 1px solid #8794a8;
+  border-radius: 0.5rem;
+}
+.jdv-zoom-slider {
+  background: #0c1017;
+  border: 1px solid #8794a8;
+  border-radius: 1rem;
+}

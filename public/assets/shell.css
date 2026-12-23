@@ -682,3 +682,33 @@ body.is-embed .exhibit-root {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* Keep prose links identifiable without relying on color. */
+a { text-decoration: underline; text-underline-offset: 0.15em; }
+.site-brand, .site-nav a, .exhibit-card-title a, .embed-footer-link { text-decoration: none; }
+.site-brand:hover, .site-nav a:hover, .exhibit-card-title a:hover, .embed-footer-link:hover { text-decoration: underline; }
+
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  background: var(--bg-elevated);
+  color: var(--text);
+  transform: translateY(-120%);
+}
+.skip-link:focus { transform: none; }
+
+body.is-embed { height: auto; overflow: visible; }
+body.is-embed .exhibit-root { height: auto; }
+.embed-heading {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  font-size: 1rem;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.embed-footer a { display: inline-flex; align-items: center; min-height: 32px; }
+.plain-filters .plain-switch { min-height: 44px; padding-inline: 0.25rem; }
+.plain-switch input { min-height: 24px; border-color: var(--text-muted); }

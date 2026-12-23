@@ -108,12 +108,13 @@ function jdv_format_updated_at(string $raw): string
     }
 }
 
-function jdv_render_site_header(string $active = ''): string
+function jdv_render_site_header(string $active = '', string $target = 'content-start'): string
 {
     $homeCurrent = $active === 'home' ? ' aria-current="page"' : '';
     $sourcesCurrent = $active === 'sources' ? ' aria-current="page"' : '';
 
     return <<<HTML
+  <a class="skip-link" href="#{$target}">Skip to content</a>
   <header class="site-header">
     <a class="site-brand" href="/">Justice Data Viz</a>
     <nav class="site-nav" aria-label="Primary">
@@ -214,7 +215,7 @@ function jdv_render_404(string $message = 'Exhibit not found.'): void
 </head>
 <body>
 {$header}
-  <main class="simple-page">
+  <main id="content-start" tabindex="-1" class="simple-page">
     <div class="simple-card">
       <h1>404 — Not Found</h1>
       <p>{$msg}</p>
@@ -236,7 +237,7 @@ function jdv_render_server_error(string $message = 'Unable to load page right no
     http_response_code(500);
     header('Content-Type: text/html; charset=utf-8');
     $msg = jdv_escape($message);
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 — Justice Data Viz</title><link rel="stylesheet" href="/assets/shell.css?v=1.5.0"></head><body><main class="simple-page"><div class="simple-card"><h1>500 — Server Error</h1><p>' . $msg . '</p></div></main></body></html>';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 — Justice Data Viz</title><link rel="stylesheet" href="/assets/shell.css?v=1.5.0"></head><body><main id="content-start" tabindex="-1" class="simple-page"><div class="simple-card"><h1>500 — Server Error</h1><p>' . $msg . '</p></div></main></body></html>';
     exit;
 }
 
@@ -301,7 +302,7 @@ HTML;
 </head>
 <body>
 {$header}
-  <main class="page-main">
+  <main id="content-start" tabindex="-1" class="page-main">
     <section class="page-intro">
       <h1>Justice Data Viz</h1>
       <p>Interactive public-data exhibits. Choose an exhibit to open its page or browse the no-JavaScript Plain View.</p>
@@ -320,7 +321,7 @@ function jdv_exhibit_link(array $exhibit): string
 {
     $url = jdv_escape('/' . rawurlencode((string)$exhibit['slug']));
     $title = jdv_escape((string)$exhibit['title']);
-    return '<a class="exhibit-return-link" href="' . $url . '">Open the exhibit: ' . $title . '</a>';
+    return '<a class="exhibit-return-link" href="' . $url . '" aria-label="Open exhibit: ' . $title . '">Open exhibit</a>';
 }
 
 function jdv_source_status(string $slug): string
@@ -444,7 +445,7 @@ HTML;
 </head>
 <body>
 {$header}
-  <main class="page-main">
+  <main id="content-start" tabindex="-1" class="page-main">
     <section class="page-intro">
       <h1>Data and Sources</h1>
       <p>Source metadata, credit lines, and honesty notes for every published exhibit. Gaps in the source are shown as gaps.</p>
@@ -537,7 +538,7 @@ function jdv_police_plain(array $exhibit): string
     $list = jdv_police_room_list($rooms['entries']);
     if ($rooms['selected'] === null && (array_key_exists('room', $_GET) ||
         (!isset($_GET['from']) && !isset($_GET['to']) && !$rooms['selected']))) {
-        return $list . '<p>' . jdv_escape($rooms['message']) . '</p>';
+        return $list . '<p role="alert">' . jdv_escape($rooms['message']) . '</p>';
     }
     $params = [];
     foreach (['from','to','race','gender','state','age_min','age_max','sort','batch'] as $key) {
@@ -546,7 +547,7 @@ function jdv_police_plain(array $exhibit): string
     if (array_key_exists('room', $_GET)) {
         $room = $_GET['room'];
         if (!is_string($room) || !in_array($room, $meta['approved_weeks'], true)) {
-            return $list . '<p>' . ($meta['approved_weeks'] ? 'This room is not approved or does not exist' : 'No approved room yet') . '</p>';
+            return $list . '<p role="alert">' . ($meta['approved_weeks'] ? 'This room is not approved or does not exist' : 'No approved room yet') . '</p>';
         }
         $params = [
             'from' => $room,
@@ -595,7 +596,7 @@ function jdv_police_plain(array $exhibit): string
         $form .= '</fieldset>';
     }
     $form .= '<fieldset><legend>Age</legend>';
-    foreach (['age_min'=>'From','age_max'=>'To'] as $key=>$label) {
+    foreach (['age_min'=>'Age from','age_max'=>'Age to'] as $key=>$label) {
         $form .= '<label>' . $label . ' <input type="number" min="0" max="120" name="' . $key . '" value="' . jdv_escape((string)($q[$key] ?? '')) . '"></label>';
     }
     $form .= '<p>Records with no recorded age are hidden while an age is set.</p></fieldset>';
@@ -607,7 +608,7 @@ function jdv_police_plain(array $exhibit): string
     $form .= '</select></label></fieldset><button type="submit">Apply filters</button> <a href="?view=plain">Reset</a></form>';
     if (isset($result['message'])) return $error . $form . $list . '<p>No approved room yet</p>';
     $batch = $result['batch'];
-    $paging = '<nav class="plain-batches" aria-label="Record batches">';
+    $paging = '<nav class="plain-batches" aria-label="Record batches before table">';
     $link = ['view'=>'plain'];
     foreach (['from','to','race','gender','state','age_min','age_max','sort'] as $key) {
         if ($q[$key] !== null && $q[$key] !== []) $link[$key] = $q[$key];
@@ -656,7 +657,7 @@ function jdv_police_plain(array $exhibit): string
     }
     $html .= '</tbody></table></div>';
     if (!$result['match_count']) $html .= '<p>No records match these filters.</p>';
-    $html .= $paging;
+    $html .= str_replace('Record batches before table', 'Record batches after table', $paging);
     if ($result['stale']) {
         $stale = $result['stale'];
         if (($stale['reason'] ?? '') === 'source_behind' && !empty($stale['source_newest'])) {
@@ -690,7 +691,7 @@ function jdv_render_exhibit_plain(array $exhibit, string $theme, array $honestyN
     $exhibitUrlEsc = jdv_escape('/' . rawurlencode($slug));
     $embedRouteUrlEsc = jdv_escape('/' . rawurlencode($slug) . '/embed');
     $themeEsc = jdv_escape($theme);
-    $header = jdv_render_site_header();
+    $header = jdv_render_site_header('', 'exhibit-root');
     $footer = jdv_render_site_footer();
 
     $updatedSpan = '';
@@ -756,7 +757,7 @@ HTML;
       {$sourceAction}
     </nav>
   </section>
-  <main id="exhibit-root" class="exhibit-root plain-root">
+  <main id="exhibit-root" tabindex="-1" class="exhibit-root plain-root">
 {$mainBody}
     {$exhibitLink}
   </main>
@@ -891,8 +892,11 @@ header('Content-Type: text/html; charset=utf-8');
 <?php endif; ?>
 </head>
 <body class="<?= $isEmbed ? 'is-embed' : 'is-full' ?>">
+<?php if ($isEmbed): ?>
+  <a class="skip-link" href="#exhibit-root">Skip to content</a>
+<?php endif; ?>
 <?php if (!$isEmbed): ?>
-<?= jdv_render_site_header() ?>
+<?= jdv_render_site_header('', 'exhibit-root') ?>
 
   <section class="exhibit-intro" aria-label="Exhibit overview">
     <h1 class="exhibit-title"><?= $titleEsc ?></h1>
@@ -904,7 +908,7 @@ header('Content-Type: text/html; charset=utf-8');
 <?php endif; ?>
     </div>
     <nav class="exhibit-actions" aria-label="Exhibit views">
-      <a href="<?= $plainRouteUrlEsc ?>">Plain view (no JavaScript)</a>
+      <a href="<?= $plainRouteUrlEsc ?>">Plain view</a>
       <a href="<?= $embedRouteUrlEsc ?>">Embed view</a>
       <?php if ($sourceUrlEsc !== ''): ?>
         <a href="<?= $sourceUrlEsc ?>" target="_blank" rel="noopener noreferrer">Source: <?= $sourceNameEsc ?></a>
@@ -915,11 +919,15 @@ header('Content-Type: text/html; charset=utf-8');
 
   <main
     id="exhibit-root"
+    tabindex="-1"
     class="exhibit-root"
     data-slug="<?= $slugEsc ?>"
     data-data-path="<?= $dataPathEsc ?>"
     data-embed="<?= $isEmbed ? '1' : '0' ?>"
   >
+<?php if ($isEmbed): ?>
+    <h1 class="embed-heading"><?= $titleEsc ?></h1>
+<?php endif; ?>
 <?= $exhibitHtml ?>
 
   </main>
@@ -937,7 +945,7 @@ header('Content-Type: text/html; charset=utf-8');
       </span>
       <span class="embed-footer-updated">Updated: <time id="exhibit-updated-at" datetime="<?= $updatedIsoEsc ?>"><?= $updatedLabelEsc ?></time></span>
     </div>
-    <a class="embed-footer-link" href="<?= $fullExhibitUrlEsc ?>" target="_blank" rel="noopener noreferrer">View full exhibit &#8599;</a>
+    <a class="embed-footer-link" href="<?= $fullExhibitUrlEsc ?>" target="_blank" rel="noopener noreferrer">Interactive view</a>
   </footer>
 <?php else: ?>
 <?= jdv_render_site_footer() ?>
