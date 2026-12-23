@@ -1,5 +1,5 @@
-import { createPill, createPillRow } from '../design/overlay.js?v=1.3.0';
-import { PROFILE_IMAGES } from './textures.js';
+import { createPill, createPillRow } from '../design/overlay.js?v=1.4.0';
+import { PROFILE_IMAGES } from './textures.js?v=1.5.0';
 
 const DEFAULT_IMAGE_NOTE = 'Default image. No photo is shown for this person.';
 

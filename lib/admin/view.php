@@ -16,7 +16,7 @@ function jdv_admin_layout(string $title, string $body): void
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{$title} — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body>
   <main class="simple-page"><div class="simple-card">{$body}</div></main>
@@ -71,7 +71,7 @@ function jdv_admin_not_found(string $path): void
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>404 — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body>
   <header class="site-header">

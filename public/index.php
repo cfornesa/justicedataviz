@@ -210,7 +210,7 @@ function jdv_render_404(string $message = 'Exhibit not found.'): void
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>404 — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body>
 {$header}
@@ -236,7 +236,7 @@ function jdv_render_server_error(string $message = 'Unable to load page right no
     http_response_code(500);
     header('Content-Type: text/html; charset=utf-8');
     $msg = jdv_escape($message);
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 — Justice Data Viz</title><link rel="stylesheet" href="/assets/shell.css"></head><body><main class="simple-page"><div class="simple-card"><h1>500 — Server Error</h1><p>' . $msg . '</p></div></main></body></html>';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 — Justice Data Viz</title><link rel="stylesheet" href="/assets/shell.css?v=1.5.0"></head><body><main class="simple-page"><div class="simple-card"><h1>500 — Server Error</h1><p>' . $msg . '</p></div></main></body></html>';
     exit;
 }
 
@@ -297,7 +297,7 @@ HTML;
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body>
 {$header}
@@ -440,7 +440,7 @@ HTML;
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Data and Sources — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body>
 {$header}
@@ -739,7 +739,7 @@ HTML;
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{$titleEsc} — Plain View — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 </head>
 <body class="is-plain">
 {$header}
@@ -882,7 +882,7 @@ header('Content-Type: text/html; charset=utf-8');
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $titleEsc ?> — Justice Data Viz</title>
-  <link rel="stylesheet" href="/assets/shell.css">
+  <link rel="stylesheet" href="/assets/shell.css?v=1.5.0">
 <?php if (trim($exhibitCss) !== ''): ?>
   <style>
 <?= $exhibitCss ?>
