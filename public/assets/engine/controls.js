@@ -1,4 +1,4 @@
-import { createCardDialog, createCodeBox, createPill, createToast } from '../design/overlay.js?v=1.4.0';
+import { createCardDialog, createCodeBox, createPill, createToast } from '../design/overlay.js?v=1.6.0';
 import { iconMarkup } from '../design/icons.js?v=1.4.0';
 
 function text(value) {

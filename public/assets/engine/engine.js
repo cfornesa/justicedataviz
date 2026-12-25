@@ -1,9 +1,9 @@
-import { createRoom, registerObjectType } from './room.js?v=1.4.0';
+import { createRoom, registerObjectType } from './room.js?v=1.6.0';
 import { createLens } from './lens.js?v=1.2.0';
-import { createRecordView } from './plaque.js?v=1.5.0';
+import { createRecordView } from './plaque.js?v=1.6.0';
 import { createCountWall } from './wall.js?v=1.5.0';
-import { createControls } from './controls.js?v=1.4.0';
-import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.4.0';
+import { createControls } from './controls.js?v=1.6.0';
+import { createDialogOwner, createGuideDialog, createPill, mountOverlay } from '../design/overlay.js?v=1.6.0';
 import { getCapability } from '../design/capabilities.js?v=1.3.0';
 
 /**
@@ -47,7 +47,7 @@ import { getCapability } from '../design/capabilities.js?v=1.3.0';
  * window geometry, materials, and textures are disposed on rebuild.
  */
 
-const ENGINE_VERSION = '1.5.0';
+const ENGINE_VERSION = '1.6.0';
 const OBJECT_CAP = 300;
 
 const GUIDE_STEPS = [

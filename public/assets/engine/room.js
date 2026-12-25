@@ -1,4 +1,4 @@
-import { createCameraRig } from './camera.js?v=1.4.0';
+import { createCameraRig } from './camera.js?v=1.6.0';
 import { createTextureManager } from './textures.js?v=1.5.0';
 
 const objectTypes = new Map();
