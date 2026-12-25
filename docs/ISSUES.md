@@ -8,13 +8,14 @@ One milestone per slice. Every issue joins its slice milestone at creation. One 
 
 Created Dec 18, 2026. GitHub assigned the numbers in the original slice order: Slice 0 is milestone 1 through Slice 4 is milestone 5, then milestones 6 to 12 for the old Slices 5 to 11. Milestone 13 was added for the new Slice 5.
 
-Owner ruling, Dec 20, 2026: the slice order changed again (PLAN.md section 13). This supersedes the order the Slice 5 amendment (#48) wrote. GitHub milestone numbers no longer follow slice numbers. The map, as it stands on GitHub:
+Owner ruling, Dec 21, 2026: the slice order changed again (PLAN.md section 13). It supersedes the Dec 20 order. GitHub milestone numbers do not follow slice numbers. The map, as it stands on GitHub:
 
 - Milestones 1 to 5 hold Slices 0 to 4.
-- Milestones 6 to 12 hold Slices 8 to 14.
 - Milestone 13 holds Slice 5.
 - Milestone 14 holds Slice 6.
-- Milestone 15 holds Slice 7.
+- Milestone 16 holds Slice 7.
+- Milestone 15 holds Slice 8.
+- Milestones 6 to 12 hold Slices 9 to 15.
 
 The retitles were done by Muse on GitHub, not in this repo.
 
@@ -24,17 +25,18 @@ The retitles were done by Muse on GitHub, not in this repo.
 | Slice 1 — Skeleton Site | Exhibits table, six seed rows, page shell, six routes, home cards, Data and Sources page. |
 | Slice 2 — Shared Engine | Three.js shell, Time Lens, Focus Plaque, Count Wall, embed route with credit footer. |
 | Slice 3 — Pipeline Skeleton | One data script per exhibit, dated JSON, stale-file rule, static sources landed. |
-| Slice 4 — Police Murders Exhibit | Weekly gallery, owner approval gate. |
+| Slice 4 — Police Murders Exhibit | Weekly gallery, owner approval gate (gate superseded by Slice 7). |
 | Slice 5 — Dynamic Data and Filters (milestone 13) | Query layer, visitor-set periods and filters on Police. |
 | Slice 6 — Admin Core (milestone 14) | Owner login, storage, exhibit cards, approve and withhold, Refresh now, revisions. |
-| Slice 7 — AI Studio and Control Parity (milestone 15) | Named scope only. Planned later. |
-| Slice 8 — Government Killings Exhibit (milestone 6) | TMK v1.2 Timeline Hall. |
-| Slice 9 — Gaza Exhibit (milestone 7) | Daily counts field, separate name wall, infrastructure panel. |
-| Slice 10 — Media Mentions Exhibit (milestone 8) | Topic-term queries, 30-day window, provenance log. |
-| Slice 11 — ICE Exhibit (milestone 9) | DDP aggregation, Vera detention freshness. |
-| Slice 12 — Incarceration Landscape Exhibit (milestone 10) | Vera county terrain, BJS flow mode. |
-| Slice 13 — Embed System (milestone 11) | Embed page, previews, code builder. |
-| Slice 14 — Cutover (milestone 12) | New site takes the domain. Old Power BI pages come down. |
+| Slice 7 — Police Remediation and Design System (milestone 16) | Complete. Full-source store, whole-pull approval, filter-and-sort-first Police page, design system, WCAG 2.2 AA. Issues #70 to #96; #88 and the milestone close when the docs amendment's merge is verified. |
+| Slice 8 — Admin Design and AI Studio (milestone 15) | Admin design pass, AI studio and control parity. Named scope only. Planned later. |
+| Slice 9 — Government Killings Exhibit (milestone 6) | TMK v1.2 Timeline Hall. |
+| Slice 10 — Gaza Exhibit (milestone 7) | Daily counts field, separate name wall, infrastructure panel. |
+| Slice 11 — Media Mentions Exhibit (milestone 8) | Topic-term queries, 30-day window, provenance log. |
+| Slice 12 — ICE Exhibit (milestone 9) | DDP aggregation, Vera detention freshness. |
+| Slice 13 — Incarceration Landscape Exhibit (milestone 10) | Vera county terrain, BJS flow mode. |
+| Slice 14 — Embed System (milestone 11) | Embed page, previews, code builder. |
+| Slice 15 — Cutover (milestone 12) | New site takes the domain. Old Power BI pages come down. |
 
 ## Issue creation comes before implementation
 

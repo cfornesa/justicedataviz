@@ -7,13 +7,14 @@ Rule for every exhibit: a plaque shows only fields the source holds. No invented
 ## 1. Police Murders — Mapping Police Violence
 
 - Access: free download (CSV and XLSX) from mappingpoliceviolence.org.
-- Cadence: the source updates every weekend; records carry about a 2-week lag. Site refresh weekly, owner-approved before publish.
-- Verified Dec 18, 2026 (Slice 0 audit): the public XLSX at mappingpoliceviolence.us/s/MPVDatasetDownload.xlsx is stale. Its internal modified date is 2026-08-22, it holds 15,550 dated rows, and its maximum incident date is 2026-08-18. A weekly refresh against this file alone would never change. Before Slice 4, check whether the Airtable CSV download route carries newer records; the pipeline source route is not settled until that check runs.
+- Cadence: the source updates every weekend; records carry about a 2-week lag. Site refresh weekly; each pull is approved whole by the owner before it publishes.
+- Verified Dec 18, 2026 (Slice 0 audit): the public XLSX at mappingpoliceviolence.us/s/MPVDatasetDownload.xlsx is stale. Its internal modified date is 2026-08-22, it holds 15,550 dated rows, and its maximum incident date is 2026-08-18. A weekly refresh against this file alone would never change. Settled (#15, owner ruling O3): the pipeline source is the public XLSX; the Airtable download route blocks scripts.
 - Fields used: victim name, age, race, gender, image URL, date of incident, city, state, officers involved, news article link.
 - Visitor filters (Slice 5, Dec 20, 2026): period (incident date, inclusive), race, gender, state, and age range. Groups combine by AND; values inside one group combine by OR.
-- Only approved weeks are queryable. A pending or unapproved week is never read. The period note states when an overlapping week is not approved.
+- Only the approved pull is queryable. A pending pull is never read, and a withheld record or photo is absent from every public file. The period note states when an overlapping week is not approved.
+- Name and race: the source's withheld literal and an empty value read `Withheld/Unknown`; the source does not separate the two. Such names sort last.
 - Age rule: age is one inclusive range. A missing or non-numeric age (such as "Unknown") never matches an age bound, and still shows when no age bound is set.
-- Honesty notes: the source holds no date of birth, so plaques show age only. Some image URLs are wrong or dead; a broken photo falls back to a plain frame with the name in text.
+- Honesty notes: the source holds no date of birth, so plaques show age only. Some image URLs are wrong or dead; a missing or broken photo falls back to a default profile image with the name. Photos are published with the whole pull, so a wrong one can appear before the owner withholds it.
 
 ## 2. Gaza — Tech for Palestine
 

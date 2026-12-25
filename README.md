@@ -17,4 +17,4 @@ Exhibits: Police Murders, Gaza, Media Mentions, ICE Detentions and Deportations,
 
 ## Status
 
-Planning complete. Build starts at Slice 0, the Hostinger fit test. The old Power BI site stays live until Slice 14 cutover.
+Planning complete. Build starts at Slice 0, the Hostinger fit test. The old Power BI site stays live until Slice 15 cutover.

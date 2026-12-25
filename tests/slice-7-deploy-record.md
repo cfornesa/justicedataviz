@@ -440,7 +440,7 @@ Diff `4c564a61..a0ffe882` contains **4 deployable code/asset files** (from `#94`
 ### B. Five-surface parity (`5/5` exact match to Act 2)
 - `/data/police-rooms.json`: `200`, `385,251` B, `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956`, `712` rooms / `15,550` records, `2012-12-31..2026-08-23`.
 - `/api/query.php?exhibit=police-murders&meta=1`: `200`, `14,357` B, `ed47f55573cf05e0aad6c129b39c0c08151381f259111cffe64215eac003c320`, `jdv-query/2`, `store_version: 54aeae47d180`, `712` approved weeks / `165` approved months, `excluded_weeks: []`, facets race `15,550` (`9`), gender `15,550` (`9`), state `15,550` (`51`).
-- `/api/query.php?exhibit=police-murders`: `200`, `9,197` B, `86ea0d0972c8d21af356d488c8c81813a384eb09e0a8781dba56b6d425a7dc6c0`, `jdv-query/2`, `match_count: 15550`, `period_count: 15550`.
+- `/api/query.php?exhibit=police-murders`: `200`, `9,197` B, `86ea0d0972c8d21af356d488c8c1813a384eb09e0a8781dba56b6d425a7dc6c0`, `jdv-query/2`, `match_count: 15550`, `period_count: 15550`.
 - `/data/police-all-records.json`: `200`, `8,269,139` B, `706df710360aa4e37cf24fd78d507b2bfa1df62aa60161199db562d357bb2427`, `15,550` records.
 - `/data/police-all-records.csv`: `200`, `2,987,043` B, `5fe34b9424dce517ce9999e4e1234d0e665b8bf8d63fab6c2c6b8fd2120cfb72`, `15,550` data rows.
 
