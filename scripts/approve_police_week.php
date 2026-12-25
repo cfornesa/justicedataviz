@@ -406,28 +406,34 @@ function police_all_records_csv(array $rows): string
 
 function police_store_clean(string $live, array $keepGens, array $keepNames, array $withheldPhotos): void
 {
-    foreach ($withheldPhotos as $name) {
-        $path = "$live/img/police/$name";
-        if (is_file($path) && !@unlink($path) && is_file($path))
-            throw new RuntimeException('Withheld photo removal failed');
-    }
     foreach (glob("$live/police-week-*.json") ?: [] as $path)
         if (!isset($keepNames[basename($path)])) @unlink($path);
     $keep = array_fill_keys($keepGens, true);
     foreach (glob("$live/police-gens/gen-*", GLOB_ONLYDIR) ?: [] as $dir)
         if (!isset($keep[basename($dir)])) jdv_police_remove_tree($dir);
     $referenced = [];
+    $currentReferences = [];
     foreach ($keepGens as $gen) {
         foreach (glob("$live/police-gens/$gen/police-week-*.json") ?: [] as $weekFile) {
             try {
                 $week = jdv_json((string)@file_get_contents($weekFile));
             } catch (Throwable) {
+                if ($gen === $keepGens[0]) throw new RuntimeException('Published week unreadable during cleanup');
                 continue;
             }
             foreach ($week->records ?? [] as $record)
-                if (property_exists($record, 'image_cached') && is_string($record->image_cached))
-                    $referenced[basename($record->image_cached)] = true;
+                if (property_exists($record, 'image_cached') && is_string($record->image_cached)) {
+                    $name = basename($record->image_cached);
+                    $referenced[$name] = true;
+                    if ($gen === $keepGens[0]) $currentReferences[$name] = true;
+                }
         }
+    }
+    foreach ($withheldPhotos as $name) {
+        if (isset($currentReferences[$name])) continue;
+        $path = "$live/img/police/$name";
+        if (is_file($path) && !@unlink($path) && is_file($path))
+            throw new RuntimeException('Withheld photo removal failed');
     }
     foreach (glob("$live/img/police/*") ?: [] as $path)
         if (!isset($referenced[basename($path)])) @unlink($path);

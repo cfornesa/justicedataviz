@@ -69,6 +69,21 @@ function store_records(string $live): array
     return $out;
 }
 
+function photo_served(string $live, string $name): bool
+{
+    foreach (store_records($live) as $row)
+        if (basename((string)($row['record']->image_cached ?? '')) === $name) return true;
+    return false;
+}
+
+function check_photo_files(string $live, array $targets): void
+{
+    clearstatcache(true);
+    foreach ($targets as $target)
+        check(is_file("$live/img/police/" . $target['name']) === photo_served($live, $target['name']),
+            'Photo file does not match published references');
+}
+
 function store_keys(array $records): array
 {
     $keys = [];
@@ -172,6 +187,42 @@ try {
     mkdir($pending);
     $noop = static function (): void {};
 
+    // Two distinct records share a cached photo. Withholding one must preserve the other.
+    $sharedLive = "$tmp/live-shared";
+    $sharedPending = "$tmp/pending-shared";
+    mkdir($sharedLive);
+    mkdir($sharedPending);
+    $sharedRows = [];
+    foreach (['Fixture Alpha', 'Fixture Beta'] as $name)
+        $sharedRows[] = $extra(['name'=>$name, 'date'=>'2026-08-04', 'city'=>'Fixture city',
+            'state'=>'TX', 'article_url'=>'https://example.test/' . rawurlencode($name), 'image_url'=>$photoUrls[2]]);
+    $writeCsv("$tmp/shared.csv", $sharedRows);
+    $sharedPull = jdv_build_police_data("$tmp/shared.csv", "$sharedLive/police-latest-week.json", $sharedPending, $localCache);
+    police_approve_pull($sharedPull['pull_id'], $sharedLive, $sharedPending, false, $noop);
+    $sharedKey = null;
+    foreach (store_records($sharedLive) as $row)
+        if ($row['record']->name === 'Fixture Alpha') $sharedKey = $row['key'];
+    check(is_string($sharedKey), 'Shared Alpha key missing');
+    $sharedName = basename($images[$photoUrls[2]]);
+    check(is_file("$sharedLive/img/police/$sharedName"), 'Shared photo missing before withhold');
+    police_withhold_apply($sharedLive, $sharedPending,
+        [(object)['kind'=>'photo', 'key'=>$sharedKey, 'label'=>'Fixture Alpha']], [], false, $noop);
+    $weekRows = [];
+    foreach (store_records($sharedLive) as $row) $weekRows[$row['record']->name] = $row['record'];
+    $allRows = array_column(jdv_json(file_get_contents("$sharedLive/police-all-records.json"))->records, null, 'name');
+    check(isset($weekRows['Fixture Alpha'], $weekRows['Fixture Beta'])
+        && !isset($weekRows['Fixture Alpha']->image_cached)
+        && ($weekRows['Fixture Beta']->image_cached ?? null) === "/data/img/police/$sharedName",
+        'Shared photo references incorrect');
+    foreach (['Fixture Alpha', 'Fixture Beta'] as $name) {
+        check(isset($allRows[$name]), 'Shared all-records row missing');
+        [$monday, $position] = explode(':', $allRows[$name]->ref);
+        $week = jdv_json(file_get_contents("$sharedLive/police-week-$monday.json"));
+        check($week->records[(int)$position - 1]->name === $name, 'Shared all-records reference incorrect');
+    }
+    check(is_file("$sharedLive/img/police/$sharedName"), 'Shared photo file missing for Beta');
+    passed('shared photo: Alpha stripped; Beta reference and file remain in week and all-records outputs');
+
     $writeCsv("$tmp/a.csv", $rowsA);
     $pullA = jdv_build_police_data("$tmp/a.csv", "$live/police-latest-week.json", $pending, $localCache);
     $idA = $pullA['pull_id'];
@@ -227,8 +278,7 @@ try {
     $heldServed = null;
     foreach ($rows as $r) if (($r['name'] ?? null) === $photoTargets[0]['row']['name']) $heldServed = $r;
     check($heldServed !== null && !isset($heldServed['image_cached']), 'Withheld photo served by endpoint');
-    check(!is_file($live . '/img/police/' . $photoTargets[0]['name'])
-        && !is_file($live . '/img/police/' . $photoTargets[1]['name']), 'Withheld photos remain in web root');
+    check_photo_files($live, $photoTargets);
     check(is_file($live . '/img/police/' . $thirdPhoto), 'Kept photo removed');
     $list = police_withholds_read($pending);
     check(count($list->entries) === 2, 'Withhold list entries');
@@ -247,8 +297,7 @@ try {
     foreach ($stored as $row) if ($row['key'] === $photoTargets[0]['key']) $heldRow = $row;
     check($heldRow !== null && !property_exists($heldRow['record'], 'image_cached') && $heldRow['record']->image_url === '',
         'Withheld photo returned after re-approval');
-    check(!is_file($live . '/img/police/' . $photoTargets[0]['name'])
-        && !is_file($live . '/img/police/' . $photoTargets[1]['name']), 'Withheld photo files returned');
+    check_photo_files($live, $photoTargets);
     [$query, $rows] = query_full($live);
     check($query['match_count'] === 23 && query_names($rows, 'Next build fixture') === 1, 'New record missing after re-approval');
     $summary = jdv_admin_police_pending(['data_dir'=>$live, 'pending_dir'=>$pending]);
@@ -389,7 +438,8 @@ try {
     foreach ($stored as $row) if ($row['key'] === $carryKey) $carriedRow = $row;
     check($carriedRow !== null && !property_exists($carriedRow['record'], 'image_cached')
         && $carriedRow['record']->image_url === '', 'Carried photo not stripped');
-    check(count(glob($liveCarry . '/img/police/*') ?: []) === 2, 'Carried photo published');
+    foreach (glob($liveCarry . '/img/police/*') ?: [] as $file)
+        check(photo_served($liveCarry, basename($file)), 'Unreferenced carried photo published');
     $entry = null;
     foreach (police_index($liveCarry)->records as $e) if ($e->week_start === '2026-08-10') $entry = $e;
     check($entry->photos_withheld === 1, 'Carried photos_withheld count');
@@ -497,7 +547,7 @@ try {
     $out = jdv_admin_withhold('photo', $firstKey, $pullW['pull_id'], $adminConfig, $noop, $log);
     check($out['result'] === 'ok' && $out['message'] === 'Withholds applied; database updated'
         && $logs[2][0] === 'withhold' && $logs[2][1] === 'photo ' . substr($firstKey, 0, 12)
-        && !is_file($adminLive . '/img/police/' . $photoTargets[0]['name']), 'Admin withhold gate reuse');
+        && is_file($adminLive . '/img/police/' . $photoTargets[0]['name']) === photo_served($adminLive, $photoTargets[0]['name']), 'Admin withhold gate reuse');
     $out = jdv_admin_resolve($firstKey, $adminConfig, $noop, $log);
     check($out['result'] === 'ok' && is_file($adminLive . '/img/police/' . $photoTargets[0]['name'])
         && $logs[3][0] === 'resolve', 'Admin resolve gate reuse');
