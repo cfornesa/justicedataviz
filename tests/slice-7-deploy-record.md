@@ -504,3 +504,76 @@ Frozen spot checks on host: `.jdv-pill` `4.12:1`, `.pm-slider-track` `5.73:1` da
   - `tests/police_rooms_check.php` lines `123` (`?v=1.6.0`) and `266` (`102d342c`) were intentionally left untouched per surgical scope; Codex merge starter rebaselines them.
   - Initial cold headless Chrome loads logged the same single transient Hostinger `hcdn` HTTP `403` documented in `tests/slice-7-wcag-recheck.md` (plus one `404` on `/police-murders` initial context), then loaded cleanly with all `?v=1.7.0` assets HTTP `200` and zero JS errors.
   - No host credential, password, token, or config value from `jdv-test-config.php` was read, printed, stored, or committed anywhere in Act 3.
+
+
+---
+
+# Act 4 — Redeploy of `#96` (Shared Photo Withhold Guard)
+
+- **Tool:** Antigravity
+- **Model:** Gemini Neon, High tier (picker entry `"Orchestrator — Gemini Neon High"`)
+- **Mode:** Orchestrator
+- **Date (UTC):** `2026-12-25` (local `2026-12-25` CST)
+- **Fresh clone / Branch:** `cfornesa/justicedataviz` (`https://github.com/cfornesa/justicedataviz.git`), branch `slice-7/host-deploy-act4`
+- **Verified `origin/main` pin:** `d939cbac293a13a2b26a7b6e8214596f8b7ac957` (verified via `git ls-remote origin refs/heads/main`; branch confirmed absent remotely before creation)
+- **Target host:** `https://test.justicedataviz.com` (`u276695328`, Cloud Startup Hosting) ONLY. One-file server-side deploy (`scripts/approve_police_week.php`). No cache-bust bump, no `refresh_exhibit_body.php`, no admin action, no data change, and no withhold exercise. Live `justicedataviz.com`, `jdv-test-config.php`, `.htaccess`, standing cron jobs, `public_html/data/`, `var/pending/police/`, and `/home/u276695328/jdv-police-photo-cache` were untouched.
+- **Act 4 Verdict:** **PASS** (Issue `#96` remains **Closed** as merged; do not merge `slice-7/host-deploy-act4` here — separate Codex starter).
+- **Issue `#96` comments:** Step 0 `issuecomment-8075481631`; Proof and Closing comments posted with this commit.
+
+---
+
+## Act 4 — One-File Deploy & SHA-256 Proof
+
+| Source path | Standing host path | Pinned tree bytes & SHA-256 (`d939cbac`) | Host BEFORE (`14:16:53`) | Host AFTER (`14:20:04`) | Byte delta |
+| --- | --- | --- | --- | --- | ---: |
+| `scripts/approve_police_week.php` | `/home/u276695328/jdv-test/scripts/approve_police_week.php` | `42,121` B · `13b11e4ea2acf4d2e9186a72b5dad0168c0a9842b9c67795501e0d69e036c8fc` | `41,785` B · `ef6960bc41fcbfabd4bb85f99fe435aef41c6727059b237e28a9577f57cfc628` | `42,121` B · `13b11e4ea2acf4d2e9186a72b5dad0168c0a9842b9c67795501e0d69e036c8fc` | **`+336` B** |
+
+- `php -l scripts/approve_police_week.php`: **No syntax errors detected**.
+- **Tarball:** `s7n-act4.tgz` (`9,225` B, SHA-256 `922311345721f3f7024f22b3dd21b45d7d4f0bf8cbf2651ccceb32ddc97edf3a`), `LINKS=0 FILES=1` (`14:19:05`), `DEPLOY_OK` (`14:19:35`).
+- **Host unchanged data check (`14:20:04`):** `domains/test.justicedataviz.com/public_html/data/police-rooms.json` = `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956` (exact match).
+- **Body refresh:** not run (no exhibit body changed).
+
+---
+
+## Act 4 — Standing Proofs
+
+### A. Routes, containment & five-surface parity
+- **Public & signed-out routes:** **`ROUTES_200_OK=22/22`**.
+- **`/police-murders` HTML check:** HTTP `200` (`41,117` B), still serves `/assets/engine/engine.js?v=1.7.0` and the owner's published description unchanged.
+- **Direct signed-out admin:** **`ADMIN_404_OK=7/7`**.
+- **Pending-store & photo-cache containment:** **`PENDING_404_OK=7/7`**.
+- **Five-surface parity (`5/5`, `15,550` records / `712` weeks, exact match to Act 2 64-char SHA-256 digests):**
+  - `/data/police-rooms.json`: `200`, `385,251` B, `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956`, `712` rooms / `15,550` records.
+  - `/api/query.php?exhibit=police-murders&meta=1`: `200`, `14,357` B, `ed47f55573cf05e0aad6c129b39c0c08151381f259111cffe64215eac003c320`, `jdv-query/2`, `712` approved weeks / `165` approved months, `excluded_weeks: []`, `store_version: 54aeae47d180`, facets all sum to `15,550`.
+  - `/api/query.php?exhibit=police-murders`: `200`, `9,197` B, `86ea0d0972c8d21af356d488c8c1813a384eb09e0a8781dba56b6d425a7dc6c0`, `jdv-query/2`, `match_count: 15550`, `period_count: 15550`. *(Note: matches Act 2 line 319 verbatim; Act 3 line 443 contains a duplicated `c8` transcription typo left untouched because Acts 1–3 are preserved verbatim.)*
+  - `/data/police-all-records.json`: `200`, `8,269,139` B, `706df710360aa4e37cf24fd78d507b2bfa1df62aa60161199db562d357bb2427`, `15,550` records.
+  - `/data/police-all-records.csv`: `200`, `2,987,043` B, `5fe34b9424dce517ce9999e4e1234d0e665b8bf8d63fab6c2c6b8fd2120cfb72`, `15,550` data rows.
+
+### B. Footprint delta vs Act 3 (`14:20:31` / `14:20:58` / `14:21:29`) & Standing Cron Comparison
+
+| Path | Apparent bytes (`du -sb`) | Delta vs Act 3 | Allocated (`du -sk`) |
+| --- | ---: | ---: | ---: |
+| `jdv-test/var/pending/police/pulls` | `9,003,819` | `0` B | `13,076` KB |
+| `jdv-test/var/pending/police/img` | `322,695,780` | `0` B | `334,716` KB |
+| `public_html/data/police-gens` | `40,577,900` | `0` B | `48,244` KB |
+| `public_html/data/img/police` | `322,699,876` | `0` B | `335,084` KB |
+| `/home/u276695328/jdv-police-photo-cache` | `322,703,972` | `0` B | `334,628` KB |
+
+- **Deployed script delta:** `scripts/approve_police_week.php` `+336` B (`41,785` → `42,121` B).
+- **Symlinks verified:** `police-rooms.json`, `police-latest-week.json`, `police-all-records.json`, `police-all-records.csv` all point to `police-gens/current/<name>`.
+- **`df -B1 /home/u276695328` (`/dev/sda4`, shared FS):** `7,382,339,616,768` B available (`68%`).
+- **hPanel Cloud Startup Resources Usage:** BEFORE `19.62 GB / 200 GB` (`180.38 GB` free, `10%`), `108,299` inodes → AFTER `19.62 GB / 200 GB` (`180.38 GB` free, `10%`), `108,303` inodes (`0` GB disk delta, `+4` account-wide inodes).
+- **Standing cron list BEFORE vs AFTER (reloaded verbatim; exact match, `3` standing jobs, `0` temp jobs):**
+  1. `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (`Last run: 2026-12-21 02:00:01`)
+  2. `0 12 * * *` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'` (`Last run: 2026-12-25 06:00:01`)
+  3. `30 14 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'` (`Last run: 2026-12-21 08:30:01`)
+
+---
+
+## Act 4 — Checked / Not Checked / Assumptions or Unverified
+
+- **Checked:** fresh clone `origin` URL; `origin/main` pin `d939cbac293a13a2b26a7b6e8214596f8b7ac957`; branch `slice-7/host-deploy-act4` absent remotely before creation; `php -l scripts/approve_police_week.php`; `s7n-act4.tgz` (`1` file, `0` symlinks); host BEFORE SHA-256 (`ef6960bc...`, `41,785` B) and AFTER SHA-256 (`13b11e4e...`, `42,121` B, exact match to `d939cbac`); `data/police-rooms.json` unchanged; `ROUTES_200_OK=22/22`; `/police-murders` `?v=1.7.0` and owner description unchanged; `ADMIN_404_OK=7/7`; `PENDING_404_OK=7/7`; `PARITY_OK=5/5`; footprint (`0` B delta on all Police store/cache paths, `+336` B on the one script); reloaded BEFORE/AFTER cron equality (`3` standing, `0` temp).
+- **Not checked / not run:** live withhold exercise on host data (explicitly excluded; `#96` proof stands on local rig and merge regression check); `refresh_exhibit_body.php` (no exhibit body changed); live domain `justicedataviz.com` (never touched).
+- **Assumptions / unverified:**
+  - The `#96` fix changes server-side `scripts/approve_police_week.php` only; no client assets changed, so `?v=1.7.0` stays in place.
+  - No host credential, password, token, or config value from `jdv-test-config.php` was read, printed, stored, or committed anywhere in Act 4.
