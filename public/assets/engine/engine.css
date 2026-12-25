@@ -308,3 +308,7 @@
   border: 1px solid #8794a8;
   border-radius: 1rem;
 }
+
+[data-theme="light"] .jdv-engine .jdv-count-wall,
+[data-theme="light"] .jdv-zoom-icon,
+[data-theme="light"] .jdv-zoom-slider { border-color: #66758a; }

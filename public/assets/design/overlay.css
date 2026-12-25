@@ -741,7 +741,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 0.35rem 0.6rem;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid #66758a;
   border-radius: var(--jdv-radius-button);
   background: rgba(0, 0, 0, 0.45);
   color: var(--jdv-color-text-muted);

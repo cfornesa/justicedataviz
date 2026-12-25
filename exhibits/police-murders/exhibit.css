@@ -319,3 +319,4 @@
 .pm-header ~ .jdv-engine { min-height: max(72dvh, 40rem); }
 .pm-switch-mark { border: 1px solid #8794a8; }
 .pm-slider-fill { background: #18385e; }
+[data-theme="light"] .pm-switch-mark { border-color: #66758a; }
