@@ -197,92 +197,139 @@ Per the host-tree note at the top, none of the rows below is a fresh finding and
 
 ---
 
-## 3. Owner Walk Groups (Ready for Owner Verdict)
+## 3. Owner Walk Groups (Verdicts Folded)
 
-All groups are walked on `https://test.justicedataviz.com`. Verdict spaces are intentionally empty until the owner records each group.
+- **Verdict fold continuation date:** `2026-12-25` (rebased onto `main` `000f60e0aea67f0fa84047229e69e56b383b88df`)
+- **Owner's verdicts (`#86` comment `8060137248`, Fri Dec 25, 2026, 01:47 CT — https://github.com/cfornesa/justicedataviz/issues/86#issuecomment-8060137248):**
+  > "J1-J6 pass. Just that choosing a race on J6 did not properly update the record numbers, neither did choosing a specific timeline. This indicates underlying issue with the count of records for certain filters or after the initial load."
+- **Muse browser pass — mechanical half (`#86` comment `7981762687`, Dec 23, 2026 ~00:05 CT — https://github.com/cfornesa/justicedataviz/issues/86#issuecomment-7981762687):** read-only pass on `https://test.justicedataviz.com` enumerating the six open owner judgments mapped from the eight groups — **J1:** Group 2 button label; **J2:** Groups 2 and 3 display lag; **J3:** Group 4 movement feel and name readability; **J4:** Group 5 likeness read; **J5:** Group 7 signed-in approval; **J6:** Group 8 real phone.
+- **Finding verification and disposition:** `#86` comment `8060256666` (https://github.com/cfornesa/justicedataviz/issues/86#issuecomment-8060256666) and Issue `#93` (Slice 7T, Milestone 16, merged to `main` at `000f60e0aea67f0fa84047229e69e56b383b88df`, `#93` comment `8060732028`, closed by Muse as `completed` at `#93` comment `8060746915`).
+
+All pre-walk sections above (header metadata, Act 1 tree note, Section 1, and Section 2 including the 11 rows marked `fixed in code at 221a13f1; host proof at Act 2`) stand unchanged.
 
 | Group | Page | Look for | Pass sign | Fail sign | Verdict | Owner notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 Arrive | `/police-murders` | filters first | you know what to do without help | a room or week appears first | | |
-| 2 Filter and sort | same | dates, State, sort, Reset | counts right at once; Reset clears all | lag, stuck filter | | |
-| 3 Pages | same | 20 at a time, top controls | batch moves, order holds | repeats or gaps | | |
-| 4 Move | same | cross, turn, zoom, fullscreen | manageable, view large enough | controls hidden or confusing; wrong icons | | |
-| 5 Records | same | Previous/Next, default images, labels | people read as people | image reads as a likeness | | |
-| 6 Without the room | `?view=plain`, `/sources` | same records, news links, link back | same order | missing link or record | | |
-| 7 Approval | `/owner-admin/` | pull summary, withhold | you can judge and withhold | you cannot tell what you approve | | |
-| 8 **Phone (real device)** | `/police-murders` | groups 1 to 6 on your phone | usable one-handed | cut off, unreachable, slow | | |
+| 1 Arrive | `/police-murders` | filters first | you know what to do without help | a room or week appears first | **PASS** | Muse mechanical pass (`7981762687`); accepted in full walk acceptance (`8060137248`: `"J1-J6 pass."`). |
+| 2 Filter and sort | same | dates, State, sort, Reset | counts right at once; Reset clears all | lag, stuck filter | **PASS** | Muse exercised (`7981762687`, button label & display lag reserved); owner J1 & J2 Pass (`8060137248`). Pre-Show count-display staleness fixed in `#93` (`000f60e0`). |
+| 3 Pages | same | 20 at a time, top controls | batch moves, order holds | repeats or gaps | **PASS** | Muse mechanical pass (`7981762687`, batch indicator lag noted); owner J2 Pass (`8060137248`). |
+| 4 Move | same | cross, turn, zoom, fullscreen | manageable, view large enough | controls hidden or confusing; wrong icons | **PASS** | Muse exercised (`7981762687`, feel & name readability reserved); owner J3 Pass (`8060137248`). Settles `#78`. |
+| 5 Records | same | Previous/Next, default images, labels | people read as people | image reads as a likeness | **PASS** | Muse exercised (`7981762687`, likeness read reserved); owner J4 Pass (`8060137248`). |
+| 6 Without the room | `?view=plain`, `/sources` | same records, news links, link back | same order | missing link or record | **PASS** | Muse mechanical pass (`7981762687`); accepted in full walk acceptance (`8060137248`: `"J1-J6 pass."`). |
+| 7 Approval | `/owner-admin/` | pull summary, withhold | you can judge and withhold | you cannot tell what you approve | **PASS** | Muse not exercised — signed-out `404` by design (`7981762687`); owner J5 Pass (`8060137248`). |
+| 8 **Phone (real device)** | `/police-murders` | groups 1 to 6 on your phone | usable one-handed | cut off, unreachable, slow | **PASS (one finding → `#93` closed)** | Muse not run (`7981762687`); owner J6 Pass on real phone (`8060137248`). Finding verified display-only (`8060256666`), fixed in `#93` (`000f60e0`). Settles `#76`. |
 
 ### Group 1 — Arrive
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS**
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Exercised. Filters first, `"Show 15550 records"`, no room or week before the control. Mechanical pass.
+- **Owner judgment / notes:** Accepted as part of the owner's full eight-group walk acceptance (`8060137248`: `"J1-J6 pass."`; no open owner judgment item remained after Muse's mechanical pass).
 
 ### Group 2 — Filter and sort
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS** (J1 Pass, J2 Pass)
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`; `#86` comment `8060256666`; `#93`
+- **Muse browser pass (mechanical half):** Exercised, with two observations: (a) with State TX set, the header reads `"1530 matches of 15550"` while the Show records button still reads `"Show 15550 records"` (the click itself serves the right set: Batch 1 of 77, names sorted A–Z); (b) Reset clears the URL and sort at once, while the displayed count and room lag before refreshing to 15,550 / Batch 1 of 778. The end state is correct in both cases.
+- **Owner judgment / notes:** J1 (button label) **Pass** and J2 (display lag across Groups 2 and 3) **Pass** — owner words (`8060137248`): `"J1-J6 pass."` Note: the pre-Show count-display staleness raised on J6/Group 8 also affects Group 2 filter count displays and is resolved in `#93` (merged to `main` at `000f60e0aea67f0fa84047229e69e56b383b88df`, closed by Muse as completed; host proof at `#83` Act 2 redeploy).
 
 ### Group 3 — Pages
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS** (J2 Pass)
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Exercised and passed mechanically. Batch size 20; Next and Previous move correctly; no name repeats between batches 1 and 2. The batch indicator lags the URL in the same way as Group 2 (reserved to the owner as J2).
+- **Owner judgment / notes:** J2 (Groups 2 and 3 display lag) **Pass** — owner words (`8060137248`): `"J1-J6 pass."`
 
 ### Group 4 — Move
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS** (J3 Pass)
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Exercised. Cross, turn controls, zoom slider, Reset view, and Expand view all respond; controls stay visible. Name labels render as small text on plaques at reset view. Movement feel and name readability were reserved to the owner (J3).
+- **Owner judgment / notes:** J3 (movement feel and name readability at reset view) **Pass** — owner words (`8060137248`): `"J1-J6 pass."` Settles the carried judgment from `#78`.
 
 ### Group 5 — Records
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS** (J4 Pass)
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Exercised. Record dialog opens, Previous and Next step correctly (records 10 and 11 of 15550), the default image carries its exact label (`"Default image. No photo is shown for this person."`), and withheld names read `"Withheld/Unknown"`. Whether people read as people (likeness read) was reserved to the owner (J4).
+- **Owner judgment / notes:** J4 (likeness read / people read as people) **Pass** — owner words (`8060137248`): `"J1-J6 pass."`
 
 ### Group 6 — Without the room
 - **Page:** `/police-murders?view=plain`, `/sources`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS**
+- **Date:** `2026-12-25` (Muse browser pass `2026-12-23`)
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Exercised. Plain View lists the same records with a news link on every row and links back to the interactive view both ways; `/sources` lists the exhibit at 15,550 records and 712 weeks. Mechanical pass.
+- **Owner judgment / notes:** Accepted as part of the owner's full eight-group walk acceptance (`8060137248`: `"J1-J6 pass."`; no open owner judgment item remained after Muse's mechanical pass).
 
 ### Group 7 — Approval
 - **Page:** `/owner-admin/`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS** (J5 Pass)
+- **Date:** `2026-12-25`
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`
+- **Muse browser pass (mechanical half):** Not exercised. `/owner-admin/` returns the site `404` when signed out, which is the standing design; the group required the owner signed in.
+- **Owner judgment / notes:** J5 (signed-in approval) **Pass** — owner words (`8060137248`): `"J1-J6 pass."`
 
 ### Group 8 — Phone (real device)
 - **Page:** `/police-murders`
-- **Verdict:** 
-- **Date:** 
-- **Notes / findings:** 
+- **Verdict:** **PASS (with one finding, resolved in `#93`)** (J6 Pass)
+- **Date:** `2026-12-25`
+- **Sources:** `#86` comment `7981762687`; `#86` comment `8060137248`; `#86` comment `8060256666`; `#93`
+- **Muse browser pass (mechanical half):** Not run by Muse (owner-only, real device).
+- **Owner judgment / notes:** J6 (real phone) **Pass** — owner words (`8060137248`): `"J1-J6 pass. Just that choosing a race on J6 did not properly update the record numbers, neither did choosing a specific timeline. This indicates underlying issue with the count of records for certain filters or after the initial load."` Settles the carried judgment from `#76`. See Walk Finding and Disposition below.
+
+### Walk Finding and Disposition
+
+- **Finding (owner's words, `#86` comment `8060137248`, Fri Dec 25, 2026, 01:47 CT):**
+  > "J1-J6 pass. Just that choosing a race on J6 did not properly update the record numbers, neither did choosing a specific timeline. This indicates underlying issue with the count of records for certain filters or after the initial load."
+- **Test-host verification (`#86` comment `8060256666`, Dec 25, 2026, 01:47–01:52 CT, Muse):** Reproduced as **display-only**; the server counts are correct (checked via server-rendered Plain View and query endpoint):
+  - **Race = Black alone:** before Show, header still read the full pull, button still read `"Show 15550 records"`, and no matches line appeared. After Show: `"3905 matches of 15550 approved records"`, Batch 1 of 196 (Count Wall first line stayed `"This period: 15550"`). Plain View agreed: **`3,905`**.
+  - **Date range `2020-01-01` to `2020-12-31` alone:** same pre-Show staleness. After Show: `"1161 matches of 15550 approved records"`, Batch 1 of 59. Plain View agreed: **`1,161`**.
+  - The pull summary line describes the whole pull (dates and pull date) and is not part of the fault.
+- **Disposition:** Filed as **Issue `#93`** (Slice 7T, Milestone 16, branch `slice-7/count-display-fix`), built and proven locally at both phone (`390×844`) and desktop (`1280×800`) widths (pre-Show counts: Black **`3,905`**, year 2020 **`1,161`**, TX **`1,530`**, combined **`19`**, Reset **`15,550`**, zero photo requests on bare load), merged to `main` by plain fast-forward (with one-line guard commit on `tests/police_rooms_check.php` line 266) at **`000f60e0aea67f0fa84047229e69e56b383b88df`** (`000f60e0`, `#93` comment `8060732028`), and closed by Muse as **`completed`** (`#93` comment `8060746915`, `2026-12-25T08:16:04Z`). **Host proof lands at the `#83` Act 2 redeploy** (alongside the `#85` WCAG fixes).
 
 ---
 
-## 4. Carried Judgments (Reserved Spaces)
+## 4. Carried Judgments (Settled)
 
 - **Phone behaviour (carried from `#76`, unverified since that build — settled by Group 8):**
-  - **Verdict:** 
-  - **Notes:** 
+  - **Verdict:** **Settled — PASS**
+  - **Notes:** Settled by Group 8 (J6) on the owner's real phone (`#86` comment `8060137248`, `2026-12-25`: `"J1-J6 pass. Just that choosing a race on J6 did not properly update the record numbers, neither did choosing a specific timeline. This indicates underlying issue with the count of records for certain filters or after the initial load."`). The one finding raised on J6 was verified display-only (`8060256666`), fixed in `#93`, merged to `main` at `000f60e0aea67f0fa84047229e69e56b383b88df`, and closed by Muse as completed; host proof lands at the `#83` Act 2 redeploy.
 - **Name readability at reset view (carried from `#78` — settled by Groups 4 and 5):**
-  - **Verdict:** 
-  - **Notes:** 
+  - **Verdict:** **Settled — PASS**
+  - **Notes:** Settled inside Group 4 (J3: movement feel and name readability, reserved by Muse at `#86` comment `7981762687` and passed by the owner at `#86` comment `8060137248`, `2026-12-25`: `"J1-J6 pass."`).
 
 ---
 
 ## 5. Checked / Not Checked / Assumptions or Unverified
 
+### Pre-Walk Record (`2026-12-23`, unchanged)
+
 - **Checked:** Fresh clone of `cfornesa/justicedataviz`, `origin` URL `https://github.com/cfornesa/justicedataviz.git`, `main` pin `221a13f1a1c168176be83226a33724d439531bd9`, branch `slice-7/owner-walk`; `22/22` public/signed-out routes HTTP `200` (`0` PHP errors, `0` `<script>` on all 6 Plain Views, `6/6` slugs on `/sources`); `7/7` signed-out admin/unknown HTTP `404`; `7/7` pending-store HTTP `404`; full-pull parity (`15,550` records, `712` weeks) across `police-rooms.json`, `meta=1`, query API, `police-all-records.json`, and `police-all-records.csv`; headless Chrome CDP checks at `1280×800` and `390×844` for no-photo bare load, F5 timing (`3` cold + `3` warm per width), named filters (TX, combined, zero-match, Reset), all `6` sorts, Batch `1→2→1` (`0` overlap), Plain View parity (`20/20` order match filtered & unfiltered), invalid room message, Focus Plaque, single-dialog rule, movement/zoom/fullscreen button presence, embed (`1280×800` and `840×630`), and `390×844` parity spot check.
-- **Not checked / not run:**
+- **Not checked / not run (at pre-walk time):**
   - Physical phone hardware (**Owner Group 8**; remains UNVERIFIED until run).
   - Spoken screen-reader (VoiceOver) check (outside pre-walk; carried from `#85` to `#86`/`#87`).
   - Signed-in `/owner-admin/` approval & withhold screens (**Owner Group 7**; no admin sign-in or mutation performed in pre-walk).
   - Standing host cron entries (no host/hPanel access in this read-only pre-walk).
   - Live domain `justicedataviz.com` (never touched — guardrail).
   - Act 2 host proof of `#85` WCAG fixes (not deployed on the host yet; Section 2.5 tracks each observed surface).
-- **Assumptions / unverified:**
+- **Assumptions / unverified (at pre-walk time):**
   - Emulated `390×844` Chrome serves as a pre-walk layout and timing proxy only and does not replace Owner Group 8 on a real phone.
   - Zero code, host, database, cron, config, or secret files were read, modified, or committed. Only `tests/walk-record-slice-7.md` is added on `slice-7/owner-walk`.
+
+### Verdict Fold Continuation (`2026-12-25`)
+
+- **Checked:** Remote tips verified by `git ls-remote` (`main` `000f60e0aea67f0fa84047229e69e56b383b88df`, `slice-7/owner-walk` `79716e67c457be1232437a3c921666c202c1ca05`); clean rebase of `slice-7/owner-walk` onto `000f60e0aea67f0fa84047229e69e56b383b88df`; direct GitHub API read of `#86` comments `7981762687`, `8060137248`, `8060256666` and closed issue `#93` (`8060732028`, `8060746915`); byte-stability check of pre-walk sections (`## 1`, `## 2`, Act 1 tree note, 11 `#85` rows); full read-back of finished `tests/walk-record-slice-7.md`; one-file diff check against `main`.
+- **Not checked / not run (after fold):**
+  - Spoken screen-reader (VoiceOver) check (carried to `#87`).
+  - Standing host cron entries (no host/hPanel access in `#86`).
+  - Live domain `justicedataviz.com` (never touched — guardrail).
+  - Act 2 host proof of `#85` WCAG fixes and `#93` count-display fix (both land at the `#83` Act 2 redeploy).
+  - *(Owner Group 7 signed-in approval and Owner Group 8 physical-phone run are now **settled — PASS** via `8060137248`.)*
+- **Assumptions / provenance:**
+  - The J1–J6 labels in comment `8060137248` correspond 1:1 to the six open owner judgments listed at the end of comment `7981762687` (J1: Group 2 button label; J2: Groups 2 & 3 display lag; J3: Group 4 movement feel and name readability; J4: Group 5 likeness read; J5: Group 7 signed-in approval; J6: Group 8 real phone). Groups 1 and 6 passed mechanically in `7981762687` with no open owner judgment items and are accepted under the owner's full walk acceptance at `8060137248`.
+  - Zero code, host, database, cron, config, or secret files were touched; only `tests/walk-record-slice-7.md` changes on `slice-7/owner-walk`.
