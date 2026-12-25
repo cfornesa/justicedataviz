@@ -660,7 +660,7 @@ if (root) {
       els.toggle.setAttribute('aria-expanded', 'false');
       els.section.setAttribute('data-collapsed', '');
     }
-    const { mountExhibit } = await import('/assets/engine/engine.js?v=1.6.0');
+    const { mountExhibit } = await import('/assets/engine/engine.js?v=1.7.0');
     api = await mountExhibit(root, {
       exhibit: { slug: root.dataset.slug, embed },
       source,
