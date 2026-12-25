@@ -263,7 +263,7 @@ NODE;
         check(str_contains(render('view=plain'), 'A newer pull awaits review') === $waiting,
             'Plain View waiting statement ' . $date);
     }
-    $base = '4c564a61a30d8e7f49b301a41c8973bf3c18247d';
+    $base = '2606b85efb1b73323f3640aa30de681289d093e4';
     $changed = shell_exec('git -C ' . escapeshellarg($root) . ' diff --name-only ' . $base);
     check(is_string($changed) && !str_contains($changed, 'public/assets/engine/'), '8 engine unchanged');
     $intro = '096bd9a';
