@@ -173,7 +173,7 @@ async function run(search, expected, message, statusDate, newer) {
     addEventListener(type, listener) {
       if (!windowListeners.has(type)) windowListeners.set(type, []);
       windowListeners.get(type).push(listener);
-    }}, URL, URLSearchParams,
+    }}, URL, URLSearchParams, setTimeout, clearTimeout, AbortController,
     fetch:async path => {
       const url = new URL(path, location.origin);
       if (url.pathname === '/data/status/police-murders.json')
@@ -198,7 +198,12 @@ async function run(search, expected, message, statusDate, newer) {
     if (!mounted || initialState !== null || calls.length !== 1 || !calls[0].searchParams.has('meta') ||
         root.querySelector('[data-pm-notice]').textContent !== message) throw Error('invalid room ' + search);
   } else if (search === '') {
-    if (!mounted || initialState !== null || calls.length !== 1 || !calls[0].searchParams.has('meta'))
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const preview = calls[1]?.searchParams;
+    if (!mounted || initialState !== null || calls.length !== 2 || !calls[0].searchParams.has('meta') ||
+        !preview || preview.get('exhibit') !== 'police-murders' || preview.get('v') !== 'abc' ||
+        preview.get('from') !== meta.coverage.start || preview.get('to') !== meta.coverage.end ||
+        preview.get('batch') !== '1' || calls.some(url => url.pathname !== '/api/query.php'))
       throw Error('bare page ' + calls.join(','));
   } else {
     const query = calls[1]?.searchParams;
