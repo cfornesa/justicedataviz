@@ -121,6 +121,8 @@ if (root) {
   let shown = false;
   let lastBatch = null;
   let pendingQuery = null;
+  let previewTimer;
+  let previewRequest;
   let sliderStart;
   let sliderEnd;
   let sliderFill;
@@ -458,17 +460,47 @@ if (root) {
     if (api) api.setQuery(state);
     else pendingQuery = state;
   }
+  function cancelPreview() {
+    clearTimeout(previewTimer);
+    previewRequest?.abort();
+  }
+  function displayCounts(data) {
+    const approved = data.totals?.approved_records;
+    if (!Number.isInteger(data.match_count) || !Number.isInteger(approved)) return;
+    els.match.textContent = data.match_count + ' matches of ' + approved + ' approved records';
+    els.show.textContent = 'Show ' + data.match_count + ' records';
+  }
+  function displayResult(data) {
+    // The Count Wall describes the filtered selection on this exhibit.
+    return { ...data, period_count: data.match_count };
+  }
+  function previewCounts(state) {
+    cancelPreview();
+    const controller = new AbortController();
+    previewRequest = controller;
+    previewTimer = setTimeout(async () => {
+      const params = queryParams(state);
+      params.set('exhibit', 'police-murders');
+      params.set('v', meta.store_version);
+      try {
+        const data = await fetchJson(endpoint + '?' + params, controller.signal);
+        if (controller.signal.aborted || shown) return;
+        displayCounts(data);
+        api?.previewCounts(displayResult(data), state);
+      } catch {
+        if (!controller.signal.aborted) els.notice.textContent = 'The query endpoint could not be reached. Try Plain view.';
+      }
+    }, 150);
+  }
   function commit(next) {
     const state = normalize(next);
     fill(state);
     writeUrl(state);
     if (shown) requestQuery(state);
+    else previewCounts(state);
   }
   function applyResponse(data) {
-    const approved = data.totals?.approved_records;
-    if (Number.isInteger(data.match_count) && Number.isInteger(approved)) {
-      els.match.textContent = data.match_count + ' matches of ' + approved + ' approved records';
-    }
+    displayCounts(data);
     const batch = data.batch;
     lastBatch = batch && batch.total > 0 ? batch : null;
     if (lastBatch) {
@@ -517,7 +549,7 @@ if (root) {
         if (signal?.aborted) throw new Error('aborted');
         applyResponse(data);
         return {
-          ...data,
+          ...displayResult(data),
           id: state.from + '/' + state.to,
           label: caption(state),
           notice: els.notice.textContent,
@@ -585,8 +617,10 @@ if (root) {
       fill(state);
       writeUrl(state);
       if (shown) requestQuery(state);
+      else previewCounts(state);
     });
     els.show.addEventListener('click', () => {
+      cancelPreview();
       shown = true;
       setGateUi();
       requestQuery(readControls());
@@ -601,6 +635,7 @@ if (root) {
       fill(state);
       syncPlain(state);
       if (shown) requestQuery(state);
+      else previewCounts(state);
     });
   }
   async function startApp() {
@@ -619,8 +654,6 @@ if (root) {
     if (direct) {
       shown = true;
       source.initialState = state;
-    } else {
-      els.show.textContent = 'Show ' + approvedCount() + ' records';
     }
     setGateUi();
     if (embed) {
@@ -662,6 +695,7 @@ if (root) {
       builder,
     });
     syncPlain(state);
+    if (!shown) previewCounts(readControls());
     if (pendingQuery) {
       const pending = pendingQuery;
       pendingQuery = null;

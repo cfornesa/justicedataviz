@@ -386,6 +386,9 @@ export async function mountExhibit(rootEl, options) {
   }
 
   const api = {
+    previewCounts(data, state) {
+      wall.updateSource(data, state);
+    },
     getState() {
       return {
         windowId: currentWindow?.id ?? null,
