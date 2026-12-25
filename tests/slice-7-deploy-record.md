@@ -364,3 +364,143 @@ Diff `c00bbe36..fa466135` contains 8 commits and 16 files: **12 deployable code/
   - `tests/police_rooms_check.php` lines `123` (`?v=1.3.0`) and `263` (`acfeefed`) were intentionally left untouched per surgical scope, matching Act 1; Muse/Codex rule their pin moves at merge.
   - Because the browser subagent HUD reports console errors (not a separate warning count), console warnings were not independently enumerated.
   - No host credential, password, token, or config value from `jdv-test-config.php` was read, printed, stored, or committed anywhere in Act 2.
+
+
+---
+
+# Act 3 — Redeploy of `#94` (Contrast Remainder) and `#95` (Toast Dismissal)
+
+- **Tool:** Antigravity
+- **Model:** Gemini Neon, High tier (picker entry `"Orchestrator — Gemini Neon High"`)
+- **Mode:** Orchestrator
+- **Date (UTC):** `2026-12-25` (local `2026-12-25` CST)
+- **Repo / Branch:** `cfornesa/justicedataviz` (`https://github.com/cfornesa/justicedataviz.git`), branch `slice-7/host-deploy-act3`
+- **Act 2 deployed base:** `4c564a61a30d8e7f49b301a41c8973bf3c18247d` (`?v=1.6.0`)
+- **Verified `origin/main` pin:** `a0ffe882d75147dd1cd56c7d4d09cf1d1208f552` (verified via `git ls-remote origin refs/heads/main`)
+- **Cache-bust commit on branch:** `d85a3974bfcf813ca1fe0d81e623cad6cff02ca2` (`Bump cache-busting query versions for Slice 7N Act 3 deploy (#94, #95)`, 4 files, `+7/−7`)
+- **Target host:** `https://test.justicedataviz.com` (`u276695328`, Cloud Startup Hosting) ONLY. Code-only redeploy: no pull rebuild, no approval step, no description edit, no admin save/publish/withhold. Live `justicedataviz.com`, `jdv-test-config.php`, `.htaccess`, standing cron jobs, `public_html/data/`, `var/pending/police/`, and `/home/u276695328/jdv-police-photo-cache` were untouched.
+- **Host PHP binary:** `/opt/alt/php83/usr/bin/php` (never `/usr/bin/php`).
+- **Act 3 Verdict:** **PASS** (Issues `#94` and `#95` remain **Closed** as merged; do not merge `slice-7/host-deploy-act3` here — separate Codex starter).
+- **Act 3 issue comments:**
+  - `#94`: Step 0 `issuecomment-8072973068`; Proof `issuecomment-8073267336`; Closing record posted with this commit.
+  - `#95`: Step 0 `issuecomment-8072973529`; Proof `issuecomment-8073267676`; Closing record posted with this commit.
+
+---
+
+## Act 3 — Step 0: Derived Deploy File Set & `?v=1.7.0` Cache-Bust Bumps
+
+Diff `4c564a61..a0ffe882` contains **4 deployable code/asset files** (from `#94` merged at `2cd865b2` and `#95` merged at `a0ffe882`) plus **4 excluded non-deployable files** (`tests/admin_edit_test.php`, `tests/police_rooms_check.php`, `tests/slice-7-deploy-record.md`, `tests/slice-7-wcag-recheck.md`). Four additional files (`controls.js`, `plaque.js`, `engine.js`, `exhibit.js`) entered the Step 0 set strictly under the standing cache-bust rule to bump `?v=` references to changed `overlay.js`, `overlay.css`, `engine.css`, and `engine.js`.
+
+### Cache-bust version bumps (`d85a3974bfcf813ca1fe0d81e623cad6cff02ca2`, 4 files, `+7/−7`)
+1. `public/assets/engine/controls.js` line 1: `../design/overlay.js?v=1.6.0` → `?v=1.7.0`
+2. `public/assets/engine/plaque.js` line 1: `../design/overlay.js?v=1.6.0` → `?v=1.7.0`
+3. `public/assets/engine/engine.js` lines 3, 5, 6, 50: `./plaque.js?v=1.7.0`, `./controls.js?v=1.7.0`, `../design/overlay.js?v=1.7.0`, and `ENGINE_VERSION = '1.7.0'` (versions `engine.css`, `tokens.css`, `overlay.css`)
+4. `exhibits/police-murders/exhibit.js` line 663: `/assets/engine/engine.js?v=1.6.0` → `?v=1.7.0`
+
+(`shell.css`, `public/index.php`, `lib/admin/view.php`, `room.js`, `camera.js`, and `exhibit.html` are unchanged and untouched.)
+
+### Step 0 file set (8 files) & host SHA-256 verification (`8/8` exact match, `MISMATCH=0`)
+
+| Source path | Host destination | Bytes | Committed & Host SHA-256 (`d85a3974`) | Reason |
+| --- | --- | ---: | --- | --- |
+| `exhibits/police-murders/exhibit.css` | `jdv-test/exhibits/police-murders/exhibit.css` | `7,078` | `e02a97ddfd717726a4c01d7c073c144fc27636e236a7162d7b7a2ec0c6387565` | `#94` contrast |
+| `exhibits/police-murders/exhibit.js` | `jdv-test/exhibits/police-murders/exhibit.js` | `28,604` | `1e9822016be8c86becfd19b3e5990a622a73eafb770c7a49bdff0b8ddc3c346f` | `?v=1.7.0` for `engine.js` |
+| `public/assets/design/overlay.css` | `public_html/assets/design/overlay.css` | `16,992` | `428e41dd126ee82b106435cf572df4bc9818819373616debfdd0a19a1d48aea4` | `#94` contrast + `#95` toast |
+| `public/assets/design/overlay.js` | `public_html/assets/design/overlay.js` | `19,300` | `a935cebec6f7343c6b70d233e6c63ba1430ea7c559f8467cb5a075ed77cf1650` | `#95` toast dismissal |
+| `public/assets/engine/controls.js` | `public_html/assets/engine/controls.js` | `25,368` | `e5429cadc8228cd7b55d84d7f05065a81e3968821434652aa14a793c64ea1281` | `?v=1.7.0` for `overlay.js` |
+| `public/assets/engine/engine.css` | `public_html/assets/engine/engine.css` | `6,332` | `bbc9f2141b1c4f8a7f424209dff689caadd8445258994121013d5a11e89a107b` | `#94` contrast + `#95` toast |
+| `public/assets/engine/engine.js` | `public_html/assets/engine/engine.js` | `25,143` | `c9fb84bcce2e9a35895a5a98a1b187503bffe5430f91b2aa583af0804577d388` | `?v=1.7.0` bump |
+| `public/assets/engine/plaque.js` | `public_html/assets/engine/plaque.js` | `7,074` | `b554cc7df77f9f8d8b50ef05875c92cf3bc2330517a6694a6d95e346153b04b2` | `?v=1.7.0` for `overlay.js` |
+
+### Local checks after cache-bust commit
+- `php tests/slice-7-nobreak-sweep.php`: **PASS** (`27/27`, exit `0`)
+- `php tests/admin_auth_test.php`: **PASS** (`A1–A8`, exit `0`)
+- `php tests/admin_edit_test.php`: **E9 PASS**, **E7 validation PASS** (exit `0`; E1–E6, E7 form, E8 require disposable DB)
+- `php tests/police_rooms_check.php`: PASS `1–10`; stopped at expected literal assertion line `123` (`?v=1.6.0` vs `?v=1.7.0`). Test files left untouched per surgical scope (guard rebaselines belong to the Codex merge starter).
+
+---
+
+## Act 3 — Upload, Deploy & Police Body Refresh
+
+- **Tarball:** `s7n-act3.tgz` (`33,385` B, SHA-256 `4f48dace4c07ab173ffe928c9f6de806b1e1ca58930e9166c80b68f55bf69d5f`), `files=8`, `symlinks=0`, zero AppleDouble/forbidden files.
+- **Note on Hostinger Cron API limit:** hPanel enforces a 255-char cron command limit (`HTTP 422`), so extract/copy, hash, and footprint steps each ran as two sub-255-char one-shot temporary crons, deleted immediately after viewing output.
+- **Extract & copy (`12:07:19` / `12:08:40`):** `LINKS=0 FILES=8`, `DEPLOY_OK`.
+- **Host SHA-256 (`12:11:28` / `12:12:07`):** **`8/8` exact match, `MISMATCH=0`**; `data/police-rooms.json` unchanged (`54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956`).
+- **Body refresh (`--dry-run` `12:12:45`, live `12:13:24`, `/opt/alt/php83/usr/bin/php`, both deleted immediately):** `exhibit.html` (`3,461` B, `7d7cc563...`), `exhibit.css` (`7,078` B, `e02a97dd...`), `exhibit.js` (`28,604` B, `1e982201...`), **`rows_affected=1`** (owner's published description preserved).
+
+---
+
+## Act 3 — Post-Deploy Proof (Section 4)
+
+### A. Served HTTP asset hashes (`7/7` exact match) & HTML checks
+- `ASSETS_OK=7/7`: `/assets/design/overlay.css?v=1.7.0`, `/assets/design/overlay.js?v=1.7.0`, `/assets/engine/controls.js?v=1.7.0`, `/assets/engine/engine.css?v=1.7.0`, `/assets/engine/engine.js?v=1.7.0`, `/assets/engine/plaque.js?v=1.7.0`, `/assets/design/tokens.css?v=1.7.0` (`e2a65872...`) — all HTTP `200`, byte-for-byte SHA-256 match to `d85a3974`.
+- `/police-murders` (`200`, `41,117` B): `/assets/engine/engine.js?v=1.7.0` `True`, `/assets/shell.css?v=1.6.0` `True`, owner description `"All 15,550 dated records from Mapping Police Violence, across 712 weeks, rendered as an interactive Three.js memorial space."` preserved (`True`), inline `exhibit.css` exact match `True`, inline `exhibit.js` exact match `True`.
+- `/owner-admin/` (`200`, `746` B): `/assets/shell.css?v=1.6.0` `True`.
+
+### B. Five-surface parity (`5/5` exact match to Act 2)
+- `/data/police-rooms.json`: `200`, `385,251` B, `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956`, `712` rooms / `15,550` records, `2012-12-31..2026-08-23`.
+- `/api/query.php?exhibit=police-murders&meta=1`: `200`, `14,357` B, `ed47f55573cf05e0aad6c129b39c0c08151381f259111cffe64215eac003c320`, `jdv-query/2`, `store_version: 54aeae47d180`, `712` approved weeks / `165` approved months, `excluded_weeks: []`, facets race `15,550` (`9`), gender `15,550` (`9`), state `15,550` (`51`).
+- `/api/query.php?exhibit=police-murders`: `200`, `9,197` B, `86ea0d0972c8d21af356d488c8c81813a384eb09e0a8781dba56b6d425a7dc6c0`, `jdv-query/2`, `match_count: 15550`, `period_count: 15550`.
+- `/data/police-all-records.json`: `200`, `8,269,139` B, `706df710360aa4e37cf24fd78d507b2bfa1df62aa60161199db562d357bb2427`, `15,550` records.
+- `/data/police-all-records.csv`: `200`, `2,987,043` B, `5fe34b9424dce517ce9999e4e1234d0e665b8bf8d63fab6c2c6b8fd2120cfb72`, `15,550` data rows.
+
+### C. Routes sweep, signed-out admin direct, and pending containment
+- **Public & signed-out routes:** **`ROUTES_200_OK=22/22`**.
+- **Direct signed-out admin:** **`ADMIN_404_OK=7/7`**.
+- **Pending-store & photo-cache containment:** **`PENDING_404_OK=7/7`**.
+
+### D. Footprint AFTER (`12:13:55` / `12:14:24`) & Standing Cron List BEFORE vs AFTER
+
+| Path | Apparent bytes (`du -sb`) | Delta vs Act 2 | Allocated (`du -sk`) |
+| --- | ---: | ---: | ---: |
+| `jdv-test/var/pending/police/pulls` | `9,003,819` | `0` B | `13,076` KB |
+| `jdv-test/var/pending/police/img` | `322,695,780` | `0` B | `334,716` KB |
+| `public_html/data/police-gens` | `40,577,900` | `0` B | `48,244` KB |
+| `public_html/data/img/police` | `322,699,876` | `0` B | `335,084` KB |
+| `/home/u276695328/jdv-police-photo-cache` | `322,703,972` | `0` B | `334,628` KB |
+
+- **Symlinks verified:** `police-rooms.json`, `police-latest-week.json`, `police-all-records.json`, `police-all-records.csv` all point to `police-gens/current/<name>`.
+- **`df -B1 /home/u276695328` (`/dev/sda4`, shared FS):** `7,387,280,031,744` B available (`68%`).
+- **hPanel Cloud Startup Resources Usage:** BEFORE `19.62 GB / 200 GB` (`180.38 GB` free, `10%`), `108,249` inodes → AFTER `19.62 GB / 200 GB` (`180.38 GB` free, `10%`), `108,251` inodes (`+2` inodes; `0` B disk delta).
+- **Standing cron list BEFORE vs AFTER (reloaded verbatim; exact match, `3` standing jobs, `0` temp jobs):**
+  1. `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (`Last run: 2026-12-21 02:00:01`)
+  2. `0 12 * * *` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'` (`Last run: 2026-12-25 06:00:01`)
+  3. `30 14 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'` (`Last run: 2026-12-21 08:30:01`)
+
+### E. `#94` Host Proof — WCAG 1.4.11 Non-Text Contrast (PASS, all >= `3:1`)
+
+Headless Chrome + SwiftShader WebGL (`playwright-core` installed outside repo) on live `https://test.justicedataviz.com`, `?v=1.7.0` assets verified loaded HTTP `200`:
+
+| Group | Theme | Border | Adjacent | Host Ratio | Line (`>= 3:1`) |
+| --- | --- | --- | --- | ---: | --- |
+| `.jdv-below-row .jdv-code-box` | dark overlay (both) | `#66758a` | `#090e18` | **`4.12:1`** | PASS |
+| `.jdv-below-row .jdv-code-box` (inner) | dark overlay (both) | `#66758a` | `#05080d` | **`4.28:1`** | PASS |
+| `.jdv-engine .jdv-count-wall` | light | `#66758a` | `#e8edf4` | **`3.99:1`** | PASS |
+| `.jdv-zoom-icon` | light | `#66758a` | `#e8edf4` | **`3.99:1`** | PASS |
+| `.jdv-zoom-slider` | light | `#66758a` | `#e8edf4` | **`3.99:1`** | PASS |
+| `.pm-switch-mark` off-state border | light | `#66758a` | `#f6f7f9` | **`4.38:1`** | PASS |
+
+Frozen spot checks on host: `.jdv-pill` `4.12:1`, `.pm-slider-track` `5.73:1` dark / `3.07:1` light, `.pm-switch-mark` off fill `4.28:1` dark / `4.19:1` light, Plain View `.plain-switch input` `7.70:1`, `.jdv-overlay-button` `3.99:1` light (`4.12:1` dark vs `#090e18`), `.pm-controls fieldset` `7.70:1` dark (vs `#0c0f14`) / `7.03:1` light (vs `#f6f7f9`).
+
+### F. `#95` Host Proof — `.jdv-toast` Dismissal, Layering, Empty State & Word Wrap (PASS)
+
+- **Live-region semantics preserved:** `role="status"`, `aria-live="polite"`, `aria-atomic="true"` on every tested viewport.
+- **Disappearance within `3.5 s` bound (+ margin):**
+  - `390×844`: `"Selected frame: Withheld/Unknown"` → empty (`""`, `opacity: "0"`, `paddingTop: "0px"`, `borderTopWidth: "0px"`) in **`3,560 ms`**.
+  - `954×800`: `"Selected frame: Withheld/Unknown"` → empty in **`3,590 ms`**.
+  - `1280×800`: `"Selected frame: Withheld/Unknown"` → empty in **`3,587 ms`**.
+- **No resurrection (`9/9`):** `Next 20 records`, `Previous 20 records`, and `Reset` left `.jdv-toast` empty (`""`) at `390×844`, `954×800`, and `1280×800`.
+- **Immediate dismissal & zero dialog overlap (`12/12`):** with `.jdv-toast` live (`beforeLive: true`), opening `Download data`, `Help`, `Info card`, and `Record details` cleared `.jdv-toast` immediately (`toastText: ""`, `toastOpacity: "0"`, **`overlapArea: 0`**) at all three viewports.
+- **Light-theme embed empty pill (`/police-murders/embed?theme=light`, `840×630`):** before selection, `text: ""`, `opacity: "0"`, `paddingTop: "0px"`, `paddingLeft: "0px"`, `borderTopWidth: "0px"`, `width: 0`, `height: 0`.
+- **320 px embed whole-word wrap (`/police-murders/embed`, `320×568`):** `overflowWrap: "normal"`, `left: 68.1`, `right: 308` (`<= 320`), `width: 239.9`, `height: 38.8`, **`brokenWords: []`**, dismissed in **`3,544 ms`**.
+
+---
+
+## Act 3 — Checked / Not Checked / Assumptions or Unverified
+
+- **Checked:** `origin/main` pin `a0ffe882d75147dd1cd56c7d4d09cf1d1208f552`; diff `4c564a61..a0ffe882` (`4` deployable + `4` cache-bust files); branch `slice-7/host-deploy-act3` & cache-bust commit `d85a3974` (`4` files, `+7/−7`); `slice-7-nobreak-sweep.php` (`27/27`), `admin_auth_test.php` (`A1–A8`), `admin_edit_test.php` (E9/E7 PASS), `police_rooms_check.php` (expected line `123` stop); `s7n-act3.tgz` (`8` files, `0` symlinks); `8/8` host SHA-256 + `police-rooms.json` unchanged; `refresh_exhibit_body.php` dry-run & live (`rows_affected=1`); `7/7` served HTTP `?v=1.7.0` SHA-256; HTML checks incl. preserved owner description and exact inline `exhibit.{css,js}`; `5/5` parity vs Act 2; `22/22` public routes HTTP `200`; `7/7` direct signed-out admin HTTP `404`; `7/7` pending/cache containment HTTP `404`; footprint (`0` B delta across all Police paths); reloaded BEFORE/AFTER cron equality; `#94` host proof (all 3 border groups >= `3.99:1`); `#95` host proof (timing, no resurrection, 12/12 modal dismissal & `0` overlap, light embed empty pill, 320 px whole-word wrap).
+- **Not checked / not run:** spoken screen-reader output (`#87` independent validation lane); physical phone hardware; any admin action (out of scope for Act 3); live domain `justicedataviz.com` (never touched).
+- **Assumptions / unverified:**
+  - `tests/police_rooms_check.php` lines `123` (`?v=1.6.0`) and `266` (`102d342c`) were intentionally left untouched per surgical scope; Codex merge starter rebaselines them.
+  - Initial cold headless Chrome loads logged the same single transient Hostinger `hcdn` HTTP `403` documented in `tests/slice-7-wcag-recheck.md` (plus one `404` on `/police-murders` initial context), then loaded cleanly with all `?v=1.7.0` assets HTTP `200` and zero JS errors.
+  - No host credential, password, token, or config value from `jdv-test-config.php` was read, printed, stored, or committed anywhere in Act 3.
