@@ -120,7 +120,7 @@ try {
 const vm = require('node:vm');
 const fs = require('node:fs');
 let src = fs.readFileSync(process.argv[1], 'utf8');
-const imp = "await import('/assets/engine/engine.js?v=1.6.0')";
+const imp = "await import('/assets/engine/engine.js?v=1.7.0')";
 if (!src.includes(imp)) throw Error('engine version');
 src = src.replace(imp, 'await loadEngine()');
 const entries = JSON.parse(process.argv[2]).records;
@@ -263,7 +263,7 @@ NODE;
         check(str_contains(render('view=plain'), 'A newer pull awaits review') === $waiting,
             'Plain View waiting statement ' . $date);
     }
-    $base = '102d342c79c7ecba3c2defef7248c970512688ba';
+    $base = 'd85a3974bfcf813ca1fe0d81e623cad6cff02ca2';
     $changed = shell_exec('git -C ' . escapeshellarg($root) . ' diff --name-only ' . $base);
     check(is_string($changed) && !str_contains($changed, 'public/assets/engine/'), '8 engine unchanged');
     $intro = '096bd9a';
