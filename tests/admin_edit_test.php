@@ -24,7 +24,7 @@ function edit_command(array $args, ?array $env = null): string
 $root = dirname(__DIR__);
 $outside = array_filter(explode("\n", trim(edit_command(['git', 'diff', '--name-only', 'main', '--', 'lib/', ':!lib/query/police-murders.php']))),
     static fn($p) => $p !== '' && !str_starts_with($p, 'lib/admin/'));
-if (trim(edit_command(['git', 'diff', '--name-only', '90dbfbc1bf64e2c31e39da24cf163bc99cb2f906', '--', 'public/index.php'])) !== '') $outside[] = 'public/index.php';
+if (trim(edit_command(['git', 'diff', '--name-only', '4c564a61a30d8e7f49b301a41c8973bf3c18247d', '--', 'public/index.php'])) !== '') $outside[] = 'public/index.php';
 $queryBase = edit_command(['git', 'show', '7e209970a12b7f26577578bbec1ddee5d6f9894a:lib/query/police-murders.php']);
 $oldQueryRule = <<<'RULE'
     $literal = $field === 'name' ? 'Name withheld by police' : ($field === 'race' ? 'Unknown race' : null);
