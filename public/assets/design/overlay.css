@@ -421,8 +421,14 @@
   color: var(--jdv-color-text);
   font-size: 0.8rem;
   text-align: center;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
   pointer-events: none;
+}
+
+.jdv-toast:empty {
+  padding: 0;
+  border: 0;
+  opacity: 0;
 }
 
 .jdv-guide-viewport {

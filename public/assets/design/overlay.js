@@ -31,6 +31,7 @@ export function createDialogOwner(root) {
   function open(registration, { trigger } = {}) {
     if (current?.registration === registration) return;
     if (current) close({ returnFocus: false });
+    if (registration.modal) root.dispatchEvent(new Event('jdv-dialog-open'));
     current = { registration, trigger: trigger ?? registration.triggerButton ?? null };
     registration.element.hidden = false;
     setExpanded(registration, true);
@@ -206,10 +207,18 @@ export function createToast(root) {
   toast.setAttribute('aria-live', 'polite');
   toast.setAttribute('aria-atomic', 'true');
   root.appendChild(toast);
+  let timer = 0;
+  function dismiss() {
+    window.clearTimeout(timer);
+    toast.textContent = '';
+  }
+  root.addEventListener('jdv-dialog-open', dismiss);
   return {
     element: toast,
     show(message) {
+      window.clearTimeout(timer);
       toast.textContent = String(message ?? '').trim();
+      timer = window.setTimeout(dismiss, 3500);
     },
   };
 }

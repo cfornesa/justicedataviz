@@ -214,11 +214,7 @@
     left: auto;
     right: var(--jdv-inset-overlay);
     transform: none;
-    max-width: calc(100% - 2 * var(--jdv-inset-overlay) - 10rem);
-  }
-
-  .jdv-engine .jdv-toast:empty {
-    display: none;
+    max-width: calc(100% - 2 * var(--jdv-inset-overlay));
   }
 }
 
