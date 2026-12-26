@@ -882,8 +882,14 @@ try {
     $started = microtime(true);
     [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
     check($status === 200 && str_contains($body, '15550') && str_contains($body, 'New photo count')
-        && str_contains($body, 'Approve pull') && substr_count($body, '<img') === 0,
+        && str_contains($body, 'Approve and publish this pull') && substr_count($body, '<img') === 0,
         'Pending page with 15,550 records');
+    $blocks = array_map(static fn($id) => strpos($body, 'id="pull-' . $id . '"'), ['status', 'summary', 'limits', 'diff', 'approve']);
+    $sorted = $blocks;
+    sort($sorted);
+    check(!in_array(false, $blocks, true) && $blocks === $sorted
+        && substr_count($body, '>Approve and publish this pull</button>') === 1
+        && !preg_match('~<(dd|td)\\b[^>]*>\\s*</\\1>~', $body), 'Pending page block order, one approval button, no empty value');
     [$status, $body] = $http('/owner-admin/?v=photos&pull=' . $pullBig['pull_id'] . '&page=2', 'GET', [], $cookie);
     check($status === 200 && substr_count($body, '<img') === 20 && str_contains($body, 'page 2 of '),
         'Big pull photos page 2 lazy');

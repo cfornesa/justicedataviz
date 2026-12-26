@@ -37,18 +37,8 @@ function jdv_admin_police_pending(array $config): array
             $row['changed'] = $pull['diff']->changed;
             $row['approved_records'] = $pull['diff']->approved_records;
             $row['short_pull'] = $pull['diff']->short_pull;
-            $row['photos'] = 0;
             $row['duplicates'] = $pull['duplicates'];
-            foreach ($pull['weeks'] as $week)
-                foreach ($week->records as $record) {
-                    $key = police_record_key($record);
-                    if (police_photo_name($record) !== null
-                        && jdv_police_change_kind((array)$record, $approvedRecords) !== null) $row['photos']++;
-                    if (!isset($holds[$key])) continue;
-                    foreach ($holds[$key] as $kind)
-                        if ($kind === 'record') $row['hold_records']++;
-                        else $row['hold_photos']++;
-                }
+            $row = array_replace($row, jdv_admin_police_pull_facts($pull, $approvedRecords, $holds));
             if ($map === $approved && $map) $row['state'] = 'approved';
         } catch (Throwable $e) {
             $row['error'] = jdv_safe_error($e->getMessage());
@@ -57,6 +47,20 @@ function jdv_admin_police_pending(array $config): array
     }
     usort($rows, static fn($a, $b) => strcmp($b['pull'], $a['pull']));
     return $rows;
+}
+
+/** New photos and withholds that apply to one read pull. $holds is key => list of kinds. */
+function jdv_admin_police_pull_facts(array $pull, array $approvedRecords, array $holds): array
+{
+    $facts = ['photos'=>0, 'hold_records'=>0, 'hold_photos'=>0];
+    foreach ($pull['weeks'] as $week)
+        foreach ($week->records as $record) {
+            if (police_photo_name($record) !== null
+                && jdv_police_change_kind((array)$record, $approvedRecords) !== null) $facts['photos']++;
+            foreach ($holds[police_record_key($record)] ?? [] as $kind)
+                $facts[$kind === 'record' ? 'hold_records' : 'hold_photos']++;
+        }
+    return $facts;
 }
 
 function jdv_admin_police_log(PDO $db, string $action, string $target, string $result, ?string $detail): void
@@ -374,11 +378,6 @@ function jdv_admin_photo_path(array $config, string $pull, string $name): ?strin
     }
 }
 
-function jdv_admin_police_field(string &$body, string $name, $value): void
-{
-    $body .= '<dt>' . jdv_admin_escape($name) . '</dt><dd>' . jdv_admin_escape($value === null ? '—' : (string)$value) . '</dd>';
-}
-
 function jdv_admin_police_retry_form(array $flash): string
 {
     if ($flash['result'] !== 'fail' || empty($flash['retry']) || empty($flash['retry_fields'])) return '';
@@ -389,9 +388,338 @@ function jdv_admin_police_retry_form(array $flash): string
     return $body . '<button type="submit">Retry</button></form>';
 }
 
+const JDV_ADMIN_POLICE_LIST_SIZE = 50;
+
+/** A value from the source, or words when the source left it empty. */
+function jdv_admin_police_word($value, string $missing = 'not stated'): string
+{
+    $value = trim((string)($value ?? ''));
+    return $value === '' ? $missing : $value;
+}
+
+/** "1 extra row", "2 extra rows". */
+function jdv_admin_police_count(int $n, string $one, string $many): string
+{
+    return $n . ' ' . ($n === 1 ? $one : $many);
+}
+
+/** One person, the same fields in the same order for everyone. Plain text. */
+function jdv_admin_police_person(object $record): string
+{
+    return jdv_admin_police_word($record->name ?? '', 'Name not stated')
+        . ' · age ' . jdv_admin_police_word($record->age ?? '')
+        . ' · ' . jdv_admin_police_word($record->date ?? '', 'date not stated')
+        . ' · ' . jdv_admin_police_word($record->city ?? '', 'city not stated')
+        . ', ' . jdv_admin_police_word($record->state ?? '', 'state not stated');
+}
+
+/** Date newest first, then name. No other ordering is ever applied to people. */
+function jdv_admin_police_order(object $a, object $b): int
+{
+    return strcmp((string)$b->date, (string)$a->date) ?: strcmp((string)$a->name, (string)$b->name);
+}
+
+/** A source link. Anything that is not http(s) is shown as text, never as a link. */
+function jdv_admin_police_link($url, string $label): string
+{
+    $url = trim((string)($url ?? ''));
+    if ($url === '') return $label . ': not stated';
+    if (!preg_match('~^https?://~i', $url)) return $label . ': ' . jdv_admin_escape($url);
+    return $label . ': <a href="' . jdv_admin_escape($url) . '" rel="noopener noreferrer">' . jdv_admin_escape($url) . '</a>';
+}
+
+/**
+ * A capped list that can be paged to its last item. $items are plain text.
+ * $param is the query key that holds this list's page.
+ */
+function jdv_admin_police_list(array $items, string $param, array $query): string
+{
+    $total = count($items);
+    if ($total === 0) return '<p>None.</p>';
+    $pages = (int)ceil($total / JDV_ADMIN_POLICE_LIST_SIZE);
+    $raw = $query[$param] ?? '1';
+    $page = is_string($raw) && preg_match('/^[1-9][0-9]{0,8}$/D', $raw) ? min((int)$raw, $pages) : 1;
+    $from = ($page - 1) * JDV_ADMIN_POLICE_LIST_SIZE;
+    $slice = array_slice($items, $from, JDV_ADMIN_POLICE_LIST_SIZE);
+    $html = '<p class="admin-note">Showing ' . ($from + 1) . ' to ' . ($from + count($slice)) . ' of ' . $total . '.</p><ul>';
+    foreach ($slice as $item) $html .= '<li>' . jdv_admin_escape($item) . '</li>';
+    $html .= '</ul>';
+    foreach (['Previous'=>$page - 1, 'Next'=>$page + 1] as $label => $target) {
+        if ($target < 1 || $target > $pages) continue;
+        $html .= '<p><a href="?v=pending&amp;' . $param . '=' . $target . '#list-' . $param . '">'
+            . $label . ' ' . JDV_ADMIN_POLICE_LIST_SIZE . '</a></p>';
+    }
+    return $html;
+}
+
+/** Collapsed list under a summary line that stays visible. Opens when its page was asked for. */
+function jdv_admin_police_section(string $summary, array $items, string $param, array $query): string
+{
+    return '<details class="admin-disclosure" id="list-' . $param . '"' . (isset($query[$param]) ? ' open' : '')
+        . '><summary>' . jdv_admin_escape($summary) . '</summary>' . jdv_admin_police_list($items, $param, $query)
+        . '</details>';
+}
+
+/** Every pull, newest run first, read from its manifest and index only. */
+function jdv_admin_police_pull_list(array $config): array
+{
+    $index = police_index($config['data_dir']);
+    $approved = [];
+    foreach ($index->records ?? [] as $entry) $approved[$entry->week_start] = $entry->pull_sha256;
+    $pulls = [];
+    foreach (glob($config['pending_dir'] . '/pulls/pull-*', GLOB_ONLYDIR) ?: [] as $dir) {
+        $pull = ['pull'=>basename($dir), 'run'=>null, 'records'=>null, 'weeks'=>null, 'approved'=>false,
+            'error'=>null, 'mtime'=>(int)filemtime($dir)];
+        try {
+            $manifest = jdv_json((string)@file_get_contents("$dir/manifest.json"));
+            if (is_string($manifest->pulled_at ?? null)) $pull['run'] = $manifest->pulled_at;
+            $summary = police_pull_summary($config['pending_dir'], $pull['pull']);
+            $pull['records'] = $summary['records'];
+            $pull['weeks'] = $summary['weeks'];
+            $pull['approved'] = $approved && $summary['map'] === $approved;
+        } catch (Throwable $e) {
+            $pull['error'] = jdv_safe_error($e->getMessage());
+        }
+        $pulls[] = $pull;
+    }
+    // Pull ids are source hashes, so they carry no order.
+    usort($pulls, static fn($a, $b) => strcmp($b['run'] ?? '', $a['run'] ?? '')
+        ?: ($b['mtime'] <=> $a['mtime']) ?: strcmp($b['pull'], $a['pull']));
+    return $pulls;
+}
+
+/** Holds as key => list of kinds. */
+function jdv_admin_police_hold_kinds(array $entries): array
+{
+    $holds = [];
+    foreach ($entries as $entry) $holds[$entry->key][] = $entry->kind;
+    return $holds;
+}
+
+/** The pull compared with what is approved now. Computed at view time. */
+function jdv_admin_police_diff(array $pull, array $approved): array
+{
+    $unique = [];
+    $repeats = [];
+    $failed = [];
+    foreach ($pull['weeks'] as $week)
+        foreach ($week->records as $record) {
+            $key = police_record_key($record);
+            if (isset($unique[$key])) $repeats[$key] = ($repeats[$key] ?? 1) + 1;
+            $unique[$key] = $record;
+            if (trim((string)($record->image_url ?? '')) !== '' && police_photo_name($record) === null)
+                $failed[] = $record;
+        }
+    uasort($unique, 'jdv_admin_police_order');
+    usort($failed, 'jdv_admin_police_order');
+    $fields = ['name', 'age', 'race', 'gender', 'image_url', 'date', 'city', 'state', 'officers', 'article_url'];
+    $names = ['age'=>'age', 'race'=>'race', 'gender'=>'gender', 'image_url'=>'photo source link', 'officers'=>'officers'];
+    $added = [];
+    $changed = [];
+    foreach ($unique as $key => $record) {
+        $kind = jdv_police_change_kind((array)$record, $approved);
+        if ($kind === 'new') $added[$key] = $record;
+        elseif ($kind === 'changed') {
+            $old = array_combine($fields, explode("\x1f", $approved[$key]));
+            $parts = [];
+            foreach ($names as $field => $label)
+                if ($old[$field] !== (string)($record->$field ?? ''))
+                    $parts[] = $label . ' was ' . jdv_admin_police_word($old[$field])
+                        . ', now ' . jdv_admin_police_word($record->$field ?? '');
+            $changed[$key] = [$record, implode('; ', $parts)];
+        }
+    }
+    $removed = [];
+    foreach (array_diff_key($approved, $unique) as $key => $signature)
+        $removed[$key] = (object)array_combine($fields, explode("\x1f", $signature));
+    uasort($removed, 'jdv_admin_police_order');
+    return ['unique'=>$unique, 'repeats'=>$repeats, 'failed'=>$failed, 'added'=>$added,
+        'changed'=>$changed, 'removed'=>$removed,
+        'short'=>count($approved) > 0 && count($unique) < count($approved) * 0.99];
+}
+
+function jdv_admin_police_block(string $id, string $heading, string $body): string
+{
+    return '<section class="pending-card police-review" id="' . $id . '"><h2>' . $heading . '</h2>' . $body . '</section>';
+}
+
+/** Gaps no code closes. Stated as limits wherever photos are approved or reviewed. */
+function jdv_admin_police_gaps(): array
+{
+    return ['No check can tell whether a photo shows the right person.',
+        'No check can tell whether an image is graphic.'];
+}
+
+/** The five blocks, in order, for the newest unapproved pull. */
+function jdv_admin_police_review(array $config, array $listed, ?object $status, array $holdEntries,
+    ?string $holdError, array $query): string
+{
+    $runFailed = ($status->stale_reason ?? null) === 'failed_pull';
+    $pullId = $listed['pull'] ?? null;
+    $pull = null;
+    $error = null;
+    if ($pullId !== null) {
+        try {
+            $pull = police_pull_read($config['pending_dir'], $pullId);
+        } catch (Throwable $e) {
+            $error = jdv_safe_error($e->getMessage());
+        }
+    }
+    $holds = jdv_admin_police_hold_kinds($holdEntries);
+    if ($pull !== null) {
+        $approved = jdv_police_approved_records($config['data_dir']);
+        $diff = jdv_admin_police_diff($pull, $approved);
+        $facts = jdv_admin_police_pull_facts($pull, $approved, $holds);
+        $manifest = $pull['manifest'];
+    }
+
+    // 1. Status in words.
+    $partial = $pull !== null && ($pull['photos_failed'] > 0 || $diff['failed']
+        || $pull['undated'] > 0 || $diff['short'] || $pull['diff']->short_pull);
+    $word = $runFailed || $pull === null ? 'Failed' : ($partial ? 'Partial' : 'Complete');
+    $body = '';
+    if ($runFailed) {
+        $body .= '<p>The latest run failed at ' . jdv_admin_escape(jdv_admin_police_word($status->last_attempt_at ?? '', 'a time that was not recorded'))
+            . ': ' . jdv_admin_escape(jdv_admin_police_word($status->last_error ?? '', 'no reason was recorded')) . '.</p>';
+        $body .= $pullId === null ? '<p>A failed run leaves no pull.</p>'
+            : '<p>Everything below describes an earlier run, not the failed one.</p>';
+    }
+    if ($error !== null)
+        $body .= '<p role="alert">Invalid: ' . jdv_admin_escape($error) . '</p><p>This pull cannot be read, so it cannot be approved.</p>';
+    if ($pull !== null)
+        $body .= '<p>' . ($partial ? 'The pull has at least one photo failure, undated row, or short count. See the limits below.'
+            : 'The pull has no photo failure, no undated row, and is not short.') . '</p>';
+    $html = jdv_admin_police_block('pull-status', 'Status: ' . jdv_admin_status_word($word), $body);
+
+    // 2. Summary list.
+    if ($pull === null) {
+        $body = '<p>No readable pull, so there is nothing to summarise.</p>';
+        $heading = 'Summary: no readable pull';
+    } else {
+        $heading = 'Summary: ' . $pull['records'] . ' records in ' . $pull['weeks_count'] . ' weeks';
+        $body = jdv_admin_summary([
+            ['Pull', $pullId],
+            ['Source', jdv_admin_police_word($manifest->source->name ?? '') . ' (' . jdv_admin_police_word($manifest->source->route ?? '', 'route not stated') . ' file)'],
+            ['Run time', jdv_admin_police_word($manifest->pulled_at ?? '')],
+            ['Run duration', 'not recorded'],
+            ['Records', $pull['records']],
+            ['Weeks', $pull['weeks_count']],
+            ['Date range', $pull['coverage_start'] . ' to ' . $pull['coverage_end']],
+            ['Photos fetched this run (distinct links)', $pull['photos_fetched']],
+            ['Photos reused from cache (distinct links)', max(0, $pull['photos'] - $pull['photos_fetched'])],
+            ['Photos failed (distinct links, counted at build)', $pull['photos_failed']],
+            ['New photo count', $facts['photos']],
+        ]) . '<p><a href="?v=photos&amp;pull=' . rawurlencode($pullId) . '">Review photos of new and changed records ('
+            . $facts['photos'] . ')</a></p>';
+    }
+    $html .= jdv_admin_police_block('pull-summary', $heading, $body);
+
+    // 3. Limits and failures.
+    $body = '';
+    if ($holdError !== null) $body .= '<p role="alert">Withhold list unreadable: ' . jdv_admin_escape($holdError) . '</p>';
+    if (($status->stale_reason ?? null) === 'source_behind')
+        $body .= '<p>The source is behind: its newest incident date is ' . jdv_admin_escape(jdv_admin_police_word($status->source_newest ?? '')) . '.</p>';
+    if ($pull !== null) {
+        try {
+            $current = police_current_pull($config['data_dir']);
+            if ($current !== null && $current !== $pullId) {
+                $currentRun = jdv_json((string)@file_get_contents($config['pending_dir'] . "/pulls/$current/manifest.json"))->pulled_at ?? '';
+                if (strcmp((string)($manifest->pulled_at ?? ''), (string)$currentRun) < 0)
+                    $body .= '<p>This pull ran before the pull that is approved now. Approving it goes back to older data.</p>';
+            }
+        } catch (Throwable) {
+            $body .= '<p>The run time of the approved pull is not available, so which pull is newer is not known.</p>';
+        }
+        $body .= jdv_admin_police_section('Failed photo fetches: ' . count($diff['failed'])
+            . ' records with a photo link and no cached photo; ' . $pull['photos_failed'] . ' distinct links failed at build',
+            array_map('jdv_admin_police_person', $diff['failed']), 'fp', $query);
+        $repeated = [];
+        foreach ($diff['repeats'] as $key => $times)
+            $repeated[] = jdv_admin_police_person($diff['unique'][$key]) . ' · ' . jdv_admin_police_count($times, 'row', 'rows');
+        $body .= jdv_admin_police_section('Duplicate rows: '
+            . jdv_admin_police_count($pull['duplicates'], 'extra row', 'extra rows')
+            . ' with the same name, date, place and story link as another; each is published unless withheld', $repeated, 'dp', $query);
+        $body .= '<p>Undated rows: ' . $pull['undated'] . '.'
+            . ($pull['undated'] > 0 ? ' They are not in this pull. Only the count was kept, so they cannot be listed here.' : '') . '</p>';
+        $body .= '<p>Short pull: ' . ($diff['short'] ? 'yes, records dropped over 1% against the approved store' : 'no, against the approved store')
+            . ' (' . count($diff['unique']) . ' distinct records here, ' . count($approved) . ' approved now). At build time: '
+            . ($pull['diff']->short_pull ? 'flagged short' : 'not flagged') . '.</p>';
+        $withheld = [];
+        $orphans = [];
+        foreach ($holdEntries as $entry) {
+            $line = $entry->kind . ' · ' . $entry->label;
+            if (isset($diff['unique'][$entry->key])) $withheld[] = $line;
+            else $orphans[] = $line;
+        }
+        $body .= jdv_admin_police_section('Withholds in this pull: '
+            . jdv_admin_police_count($facts['hold_records'], 'record row', 'record rows') . ', '
+            . jdv_admin_police_count($facts['hold_photos'], 'photo row', 'photo rows'), $withheld, 'wp', $query);
+        if ($orphans)
+            $body .= jdv_admin_police_section('Approval will be blocked: withholds that match no record in this pull: '
+                . count($orphans), $orphans, 'op', $query);
+    }
+    $absent = array_merge(jdv_admin_police_gaps(), [
+        'No check confirms that any record is true. That rests with the source organisations.',
+        'Run duration is not recorded.',
+    ]);
+    $body .= '<p>Checks that do not exist:</p><ul>';
+    foreach ($absent as $line) $body .= '<li>' . jdv_admin_escape($line) . '</li>';
+    $body .= '</ul>';
+    $html .= jdv_admin_police_block('pull-limits', 'Limits and failures', $body);
+
+    // 4. Diff against the approved store.
+    if ($pull === null) {
+        $heading = 'Changes: no readable pull to compare';
+        $body = '<p>Nothing to compare with the approved store.</p>';
+    } else {
+        $heading = 'Changes: ' . count($diff['added']) . ' added, ' . count($diff['changed']) . ' changed, '
+            . count($diff['removed']) . ' removed';
+        $label = static function (string $key, object $record) use ($holds): string {
+            return jdv_admin_police_person($record) . (isset($holds[$key]) ? ' · withheld ' . implode(' and ', $holds[$key]) : '');
+        };
+        $added = [];
+        foreach ($diff['added'] as $key => $record) $added[] = $label($key, $record);
+        $changed = [];
+        foreach ($diff['changed'] as $key => [$record, $what]) $changed[] = $label($key, $record) . ' · ' . $what;
+        $removed = [];
+        foreach ($diff['removed'] as $key => $record) $removed[] = $label($key, $record);
+        $body = '<p class="admin-note">Compared now with the ' . count($approved) . ' distinct approved records. Newest date first, then name. '
+            . 'A withheld record or photo is absent from the approved store, so it can show as added or changed.</p>'
+            . jdv_admin_police_section('Added: ' . jdv_admin_police_count(count($added), 'person', 'people') . ' not in the approved store', $added, 'ap', $query)
+            . jdv_admin_police_section('Changed: ' . jdv_admin_police_count(count($changed), 'record', 'records') . ' with different details', $changed, 'cp', $query)
+            . jdv_admin_police_section('Removed: ' . jdv_admin_police_count(count($removed), 'approved record', 'approved records') . ' not in this pull', $removed, 'rp', $query);
+    }
+    $html .= jdv_admin_police_block('pull-diff', $heading, $body);
+
+    // 5. Consequence and the one approval act.
+    if ($pull === null) {
+        $body = '<p>There is nothing to approve.</p>';
+    } else {
+        $body = '<p>Approving publishes this whole pull, records and photos, in place of what is public now. '
+            . 'Withheld records and photos stay out. A wrong photo can publish unseen; withhold it afterwards.</p>'
+            . '<p>Approval says the pull ran, the machine checks passed, the changes look plausible, and the limits above were shown. '
+            . 'It does not say that any record is true.</p>'
+            . '<form method="post" action="/owner-admin/"><input type="hidden" name="action" value="approve">'
+            . '<input type="hidden" name="csrf" value="' . jdv_admin_escape(jdv_admin_csrf()) . '">'
+            . '<input type="hidden" name="pull" value="' . jdv_admin_escape($pullId) . '">'
+            . jdv_admin_button('Approve and publish this pull', 'primary') . '</form>';
+    }
+    return $html . jdv_admin_police_block('pull-approve', 'Approval', $body);
+}
+
+/** Page styles. Status marks reuse the admin palette; prose keeps a readable measure. */
+function jdv_admin_police_style(): string
+{
+    return '<style>.police-review p,.police-review li{max-inline-size:66ch}'
+        . '.admin-status-complete{--jdv-admin-mark:var(--jdv-admin-fresh)}.admin-status-complete .admin-status-mark{border-radius:50%}'
+        . '.admin-status-partial{--jdv-admin-mark:var(--jdv-admin-stale)}.admin-status-partial .admin-status-mark{clip-path:polygon(50% 0,100% 100%,0 100%)}'
+        . '@media (forced-colors:active){.admin-status-complete,.admin-status-partial{--jdv-admin-mark:CanvasText}}'
+        . '.police-photo{display:block;inline-size:10rem;block-size:10rem;object-fit:contain;margin-block-end:.75rem}</style>';
+}
+
 function jdv_admin_pending_page(array $config): void
 {
-    $body = '<h1>Pending Police pulls</h1><p><a href="/owner-admin/">Admin home</a></p>';
+    $body = jdv_admin_police_style() . '<h1>Pending Police pulls</h1><p><a href="/owner-admin/">Admin home</a></p>';
     $flash = $_SESSION['police_result'] ?? null;
     unset($_SESSION['police_result']);
     if ($flash !== null) {
@@ -406,62 +734,68 @@ function jdv_admin_pending_page(array $config): void
         }
     }
     $body .= jdv_admin_police_progress();
+
+    $holdEntries = [];
+    $holdError = null;
+    try {
+        $list = police_withholds_read($config['pending_dir']);
+        if ($list !== null) $holdEntries = police_withholds_entries($list);
+    } catch (Throwable $e) {
+        $list = null;
+        $holdError = jdv_safe_error($e->getMessage());
+    }
+    try {
+        $status = jdv_status_read($config['data_dir'], 'police-murders');
+    } catch (Throwable) {
+        $status = null;
+        $body .= '<p role="alert">The run status file is unreadable, so whether the latest run failed is not known.</p>';
+    }
+    $pulls = jdv_admin_police_pull_list($config);
+    $newest = null;
+    foreach ($pulls as $pull)
+        if (!$pull['approved']) { $newest = $pull; break; }
+    if ($newest !== null || ($status->stale_reason ?? null) === 'failed_pull')
+        $body .= jdv_admin_police_review($config, $newest ?? [], $status, $holdEntries, $holdError, $_GET);
+    else
+        $body .= '<p>No pull is waiting for approval.</p>';
+
+    $others = array_values(array_filter($pulls, static fn($p) => $newest === null || $p['pull'] !== $newest['pull']));
+    if ($others) {
+        $body .= '<section class="pending-card"><h2>Other pulls: ' . count($others) . '</h2>';
+        if (count($others) > 20) $body .= '<p class="admin-note">Showing the newest 20 of ' . count($others) . '.</p>';
+        $body .= '<ul>';
+        foreach (array_slice($others, 0, 20) as $pull) {
+            $body .= '<li><a href="?v=photos&amp;pull=' . rawurlencode($pull['pull']) . '">' . jdv_admin_escape($pull['pull']) . '</a> · '
+                . jdv_admin_escape($pull['run'] ?? 'run time not recorded') . ' · '
+                . ($pull['error'] !== null ? 'Invalid: ' . jdv_admin_escape($pull['error'])
+                    : $pull['records'] . ' records · ' . $pull['weeks'] . ' weeks · ' . ($pull['approved'] ? 'approved' : 'not approved'))
+                . '</li>';
+        }
+        $body .= '</ul></section>';
+    }
+
     $body .= jdv_admin_police_reach($config['data_dir'], $_GET, $config['pending_dir']);
-    $rows = jdv_admin_police_pending($config);
-    foreach ($rows as $row) {
-        $pull = jdv_admin_escape($row['pull']);
-        $body .= '<section class="pending-card"><h2><a href="?v=photos&amp;pull=' . rawurlencode($row['pull']) . '">' . $pull . '</a></h2><dl>';
-        jdv_admin_police_field($body, 'Records', $row['records']);
-        jdv_admin_police_field($body, 'Weeks', $row['weeks']);
-        jdv_admin_police_field($body, 'Date range', $row['coverage']);
-        jdv_admin_police_field($body, 'Added', $row['added']);
-        jdv_admin_police_field($body, 'Removed', $row['removed']);
-        jdv_admin_police_field($body, 'Changed', $row['changed']);
-        jdv_admin_police_field($body, 'Approved records', $row['approved_records']);
-        jdv_admin_police_field($body, 'New photo count', $row['photos']);
-        jdv_admin_police_field($body, 'Duplicate rows', $row['duplicates']);
-        if ($row['short_pull'] === true) $body .= '<dt>Short pull</dt><dd>records dropped over 1% against the approved store</dd>';
-        if ($row['hold_records'] > 0) jdv_admin_police_field($body, 'Withheld records', $row['hold_records']);
-        if ($row['hold_photos'] > 0) jdv_admin_police_field($body, 'Withheld photos', $row['hold_photos']);
-        jdv_admin_police_field($body, 'State', $row['state']);
-        $body .= '</dl>';
-        if ($row['error'] !== null) $body .= '<p role="alert">Invalid: ' . jdv_admin_escape($row['error']) . '</p>';
-        if ($row['error'] === null && $row['state'] !== 'approved') {
-            $body .= '<form method="post" action="/owner-admin/"><input type="hidden" name="action" value="approve">'
+    if ($holdError !== null) {
+        $body .= '<p role="alert">Withhold list unreadable: ' . jdv_admin_escape($holdError) . '</p>';
+    } elseif ($list !== null) {
+        $body .= '<section class="pending-card"><h2>Withhold list</h2>';
+        if (!$holdEntries) $body .= '<p>No withholds recorded.</p>';
+        foreach ($holdEntries as $entry) {
+            $body .= '<p>' . jdv_admin_escape($entry->kind) . ' · ' . jdv_admin_escape($entry->label)
+                . ' · <form method="post" action="/owner-admin/"><input type="hidden" name="action" value="resolve">'
                 . '<input type="hidden" name="csrf" value="' . jdv_admin_escape(jdv_admin_csrf()) . '">'
-                . '<input type="hidden" name="pull" value="' . $pull . '">'
-                . '<button type="submit">Approve pull</button></form>';
+                . '<input type="hidden" name="kind" value="' . jdv_admin_escape($entry->kind) . '">'
+                . '<input type="hidden" name="key" value="' . jdv_admin_escape($entry->key) . '">'
+                . '<button type="submit">Resolve</button></form></p>';
         }
         $body .= '</section>';
-    }
-    $list = police_withholds_read($config['pending_dir']);
-    if ($list !== null) {
-        try {
-            $entries = police_withholds_entries($list);
-        } catch (Throwable $e) {
-            $entries = null;
-            $body .= '<p role="alert">Withhold list unreadable: ' . jdv_admin_escape(jdv_safe_error($e->getMessage())) . '</p>';
-        }
-        if ($entries !== null) {
-            $body .= '<section class="pending-card"><h2>Withhold list</h2>';
-            if (!$entries) $body .= '<p>No withholds recorded.</p>';
-            foreach ($entries as $entry) {
-                $body .= '<p>' . jdv_admin_escape($entry->kind) . ' · ' . jdv_admin_escape($entry->label)
-                    . ' · <form method="post" action="/owner-admin/"><input type="hidden" name="action" value="resolve">'
-                    . '<input type="hidden" name="csrf" value="' . jdv_admin_escape(jdv_admin_csrf()) . '">'
-                    . '<input type="hidden" name="kind" value="' . jdv_admin_escape($entry->kind) . '">'
-                    . '<input type="hidden" name="key" value="' . jdv_admin_escape($entry->key) . '">'
-                    . '<button type="submit">Resolve</button></form></p>';
-            }
-            $body .= '</section>';
-        }
     }
     jdv_admin_layout('Pending Police pulls', $body);
 }
 
 function jdv_admin_photos_page(array $config, string $pull, int $page): void
 {
-    $body = '<h1>Police pull ' . jdv_admin_escape($pull) . '</h1><p><a href="?v=pending">Pending pulls</a></p>';
+    $body = jdv_admin_police_style() . '<h1>Police pull ' . jdv_admin_escape($pull) . '</h1><p><a href="?v=pending">Pending pulls</a></p>';
     $flash = $_SESSION['police_result'] ?? null;
     unset($_SESSION['police_result']);
     if ($flash !== null && $flash['pull'] === $pull) {
@@ -479,37 +813,50 @@ function jdv_admin_photos_page(array $config, string $pull, int $page): void
     $items = [];
     $holds = [];
     try {
-        foreach (police_withholds_entries(police_withholds_read($config['pending_dir'])
-            ?? (object)['entries'=>[]]) as $entry) $holds[$entry->key][] = $entry->kind;
+        $holds = jdv_admin_police_hold_kinds(police_withholds_entries(police_withholds_read($config['pending_dir'])
+            ?? (object)['entries'=>[]]));
     } catch (Throwable) {
+        $body .= '<p role="alert">Withhold list unreadable, so withheld photos are not marked.</p>';
     }
     foreach ($pullData['weeks'] as $week)
         foreach ($week->records as $record) {
-            $key = police_record_key($record);
             $kind = jdv_police_change_kind((array)$record, $approved);
             if ($kind === null) continue;
             if (police_photo_name($record) === null) continue;
-            $items[] = ['record'=>$record, 'key'=>$key, 'kind'=>$kind, 'held'=>isset($holds[$key])];
+            $items[] = ['record'=>$record, 'key'=>police_record_key($record), 'kind'=>$kind];
         }
+    usort($items, static fn($a, $b) => jdv_admin_police_order($a['record'], $b['record']));
     $total = count($items);
     $pages = max(1, (int)ceil($total / 20));
     $number = min(max(1, $page), $pages);
     $slice = array_slice($items, ($number - 1) * 20, 20);
     $body .= jdv_admin_police_progress();
     $return = jdv_admin_police_return(['v'=>'photos', 'pull'=>$pull, 'page'=>(string)$number]);
-    $body .= '<p>New and changed photos: ' . $total . ' · page ' . $number . ' of ' . $pages . '</p>';
+    $body .= '<p>New and changed photos: ' . $total . ' · page ' . $number . ' of ' . $pages . '</p>'
+        . '<p class="admin-note">Newest date first, then name. People with no cached photo are not on this page. '
+        . implode(' ', jdv_admin_police_gaps()) . '</p>';
     $csrf = jdv_admin_escape(jdv_admin_csrf());
     foreach ($slice as $item) {
         $record = $item['record'];
-        $n = police_photo_name($record);
-        $body .= '<section class="pending-card"><h2>' . jdv_admin_escape($record->name) . '</h2><p>'
-            . jdv_admin_escape($record->date) . ' · ' . jdv_admin_escape($record->city) . ', '
-            . jdv_admin_escape($record->state) . ' · ' . jdv_admin_escape($item['kind'])
-            . ($item['held'] ? ' · Withheld' : '') . '</p>';
-        $body .= '<img alt="" src="?v=photo&amp;pull=' . rawurlencode($pull) . '&amp;name=' . rawurlencode((string)$n) . '" style="max-width:160px">';
-        foreach (['photo', 'record'] as $kind)
-            $body .= jdv_admin_police_act($item['key'], $kind, in_array($kind, $holds[$item['key']] ?? [], true),
-                $return, $csrf, $pull);
+        $key = $item['key'];
+        $name = jdv_admin_police_word($record->name, 'Name not stated');
+        $body .= '<section class="pending-card police-review"><h2>' . jdv_admin_escape($name) . '</h2>'
+            . '<img class="police-photo" width="160" height="160" alt="' . jdv_admin_escape('Photo from the source link for ' . $name)
+            . '" src="?v=photo&amp;pull=' . rawurlencode($pull) . '&amp;name=' . rawurlencode((string)police_photo_name($record)) . '">'
+            . jdv_admin_summary([
+                ['Age', jdv_admin_police_word($record->age)],
+                ['Date', jdv_admin_police_word($record->date)],
+                ['Place', jdv_admin_police_word($record->city, 'city not stated') . ', ' . jdv_admin_police_word($record->state, 'state not stated')],
+                ['Change', $item['kind']],
+                ['Withheld', isset($holds[$key]) ? implode(' and ', $holds[$key]) : 'no'],
+            ])
+            . '<p>' . jdv_admin_police_link($record->article_url ?? '', 'Story source') . '</p>'
+            . '<p>' . jdv_admin_police_link($record->image_url ?? '', 'Photo source') . '</p>';
+        foreach (['photo', 'record'] as $kind) {
+            $body .= jdv_admin_police_act($key, $kind, in_array($kind, $holds[$key] ?? [], true), $return, $csrf, $pull);
+            if ($kind === 'photo')
+                $body .= '<p class="admin-note">A photo that looks wrong for the person is withheld by default, pending owner review. Nothing does this automatically: press Withhold photo.</p>';
+        }
         $body .= '</section>';
     }
     if ($number > 1)
