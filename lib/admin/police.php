@@ -639,8 +639,18 @@ function jdv_admin_police_review(array $config, array $listed, ?object $status, 
         $body .= jdv_admin_police_section('Duplicate rows: '
             . jdv_admin_police_count($pull['duplicates'], 'extra row', 'extra rows')
             . ' with the same name, date, place and story link as another; each is published unless withheld', $repeated, 'dp', $query);
-        $body .= '<p>Undated rows: ' . $pull['undated'] . '.'
-            . ($pull['undated'] > 0 ? ' They are not in this pull. Only the count was kept, so they cannot be listed here.' : '') . '</p>';
+        $stored = $manifest->undated_rows ?? null;
+        if ($pull['undated'] === 0) {
+            $body .= '<p>Undated rows: 0.</p>';
+        } elseif (is_array($stored)) {
+            usort($stored, static fn($a, $b) => strcmp((string)$a->name, (string)$b->name));
+            $body .= jdv_admin_police_section('Undated rows: ' . $pull['undated'] . ' counted, ' . count($stored)
+                . ' listed; none is published',
+                array_map(static fn($row) => jdv_admin_police_person($row), $stored), 'up', $query);
+        } else {
+            $body .= '<p>Undated rows: ' . $pull['undated'] . '. None is published. This pull was made before undated rows '
+                . 'were stored, so only the count exists and they cannot be listed here. A new pull stores them.</p>';
+        }
         $body .= '<p>Short pull: ' . ($diff['short'] ? 'yes, records dropped over 1% against the approved store' : 'no, against the approved store')
             . ' (' . count($diff['unique']) . ' distinct records here, ' . count($approved) . ' approved now). At build time: '
             . ($pull['diff']->short_pull ? 'flagged short' : 'not flagged') . '.</p>';

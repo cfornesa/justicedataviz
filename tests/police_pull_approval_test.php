@@ -896,6 +896,37 @@ try {
     foreach (glob("$pending/img/*") ?: [] as $imgFile) chmod($imgFile, 0600);
     check(microtime(true) - $started < 60, 'Big pages too slow');
     passed('check 6: pending page loads 15,550 records with zero photo reads or embeds; browse stays 20 per page');
+    // Undated rows: the build stores them and the pending page lists every one.
+    sleep(1); // newest by run time, which has one-second resolution
+    $undatedRows = [];
+    for ($i = 1; $i <= 52; $i++)
+        $undatedRows[] = $extra(['name'=>sprintf('Undated fixture %02d', $i), 'date'=>$i === 1 ? 'not a date' : '',
+            'city'=>'Fixture city', 'state'=>'TX', 'article_url'=>"https://example.test/undated-$i"]);
+    $writeCsv("$tmp/undated.csv", array_merge($rowsA, $undatedRows));
+    $pullU = jdv_build_police_data("$tmp/undated.csv", "$live/police-latest-week.json", $pending, $localCache);
+    $manifestPath = $pullU['pull_dir'] . '/manifest.json';
+    $manifestU = jdv_json(file_get_contents($manifestPath));
+    $first = $undatedRows[0];
+    check($manifestU->counts->undated === 52 && count($manifestU->undated_rows ?? []) === 52
+        && $manifestU->undated_rows[0]->name === $first['name']
+        && $manifestU->undated_rows[0]->key === hash('sha256',
+            implode("\n", [$first['name'], '', $first['city'], $first['state'], $first['article_url']])),
+        'Build did not store the undated rows');
+    [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+    [$status2, $body2] = $http('/owner-admin/?v=pending&up=2', 'GET', [], $cookie);
+    preg_match_all('~Undated fixture \d\d~', $body . $body2, $listed);
+    check($status === 200 && $status2 === 200 && str_contains($body, 'Undated rows: 52 counted, 52 listed')
+        && str_contains($body, 'Showing 1 to 50 of 52') && str_contains($body2, 'Showing 51 to 52 of 52')
+        && count(array_unique($listed[0])) === 52, 'Pending page does not list every undated row');
+    // A pull made before the list was stored has the count only.
+    unset($manifestU->undated_rows);
+    file_put_contents($manifestPath, police_json($manifestU));
+    [$status, $body] = $http('/owner-admin/?v=pending', 'GET', [], $cookie);
+    check($status === 200 && str_contains($body, 'Undated rows: 52.')
+        && str_contains($body, 'made before undated rows were stored') && !str_contains($body, 'Undated fixture')
+        && str_contains($body, 'Approve and publish this pull'), 'Old-shape pull does not state the limit');
+    passed('undated rows: stored by the build, every one listed; a count-only pull states the limit');
+
     $bigLive = "$tmp/live-big-approved";
     $bigPending = "$tmp/pending-big-approved";
     mkdir($bigLive);

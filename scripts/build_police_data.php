@@ -249,6 +249,7 @@ function jdv_read_xlsx_records(string $filePath): array
     $colMap = null;
     $records = [];
     $undated = 0;
+    $undatedRows = [];
 
     $wantedCols = null;
 
@@ -332,6 +333,9 @@ function jdv_read_xlsx_records(string $filePath): array
         if ($dt === null) {
             // A row with content but no parseable date cannot be placed.
             $undated++;
+            $undatedRows[] = jdv_police_undated_row($name, $rowValues[$colMap['age'] ?? ''] ?? '',
+                $rowValues[$colMap['city'] ?? ''] ?? '', $rowValues[$colMap['state'] ?? ''] ?? '',
+                $rowValues[$colMap['article_url'] ?? ''] ?? '');
             continue;
         }
 
@@ -353,7 +357,7 @@ function jdv_read_xlsx_records(string $filePath): array
     @unlink($tmpSheet);
     unset($sharedStrings);
 
-    return ['records' => $records, 'undated' => $undated];
+    return ['records' => $records, 'undated' => $undated, 'undated_rows' => $undatedRows];
 }
 
 function jdv_read_csv_records(string $filePath): array
@@ -375,6 +379,7 @@ function jdv_read_csv_records(string $filePath): array
 
     $records = [];
     $undated = 0;
+    $undatedRows = [];
     while (($row = fgetcsv($fh, 0, ',', '"', '\\')) !== false) {
         $name = $colMap['name'] !== null ? trim((string) ($row[$colMap['name']] ?? '')) : '';
         $rawDate = $colMap['date'] !== null ? trim((string) ($row[$colMap['date']] ?? '')) : '';
@@ -392,6 +397,9 @@ function jdv_read_csv_records(string $filePath): array
         if ($dt === null) {
             // A row with content but no parseable date cannot be placed.
             $undated++;
+            $undatedRows[] = jdv_police_undated_row($name, trim((string) ($row[$colMap['age'] ?? -1] ?? '')),
+                trim((string) ($row[$colMap['city'] ?? -1] ?? '')), trim((string) ($row[$colMap['state'] ?? -1] ?? '')),
+                trim((string) ($row[$colMap['article_url'] ?? -1] ?? '')));
             continue;
         }
 
@@ -410,7 +418,18 @@ function jdv_read_csv_records(string $filePath): array
     }
 
     fclose($fh);
-    return ['records' => $records, 'undated' => $undated];
+    return ['records' => $records, 'undated' => $undated, 'undated_rows' => $undatedRows];
+}
+
+// The identity of a row that has no date, so it can be listed although it is not
+// published. The key is the record key with an empty date.
+function jdv_police_undated_row(string $name, string $age, string $city, string $state, string $articleUrl): array
+{
+    $row = ['name'=>$name, 'date'=>'', 'city'=>$city, 'state'=>$state, 'article_url'=>$articleUrl];
+    $key = jdv_police_record_key($row);
+    // Invalid bytes in a row that is not published must not fail the whole pull.
+    return ['key'=>$key] + array_map('mb_scrub', ['name'=>$name, 'age'=>$age, 'city'=>$city,
+        'state'=>$state, 'article_url'=>$articleUrl]);
 }
 
 // Cache only public HTTPS images. Pin the resolved address for the connection and
@@ -678,6 +697,7 @@ function jdv_police_pull_parts(string $source, string $cacheDir, ?callable $cach
         return [
             'records' => $records,
             'undated' => $parsed['undated'],
+            'undated_rows' => $parsed['undated_rows'],
             'route' => $xlsx ? 'xlsx' : 'csv',
             'source_sha256' => $sourceHash,
             'min' => min($dates),
@@ -890,6 +910,7 @@ function jdv_build_police_data(string $source, string $outputPath, ?string $pend
                 'route'=>$pull['route'], 'max_incident_date'=>$pull['max'], 'sha256'=>$pull['source_sha256']],
             'coverage'=>(object) ['start'=>$pull['min'], 'end'=>$pull['max']],
             'counts'=>(object) ['records'=>count($pull['records']), 'undated'=>$pull['undated'], 'weeks'=>count($entries)],
+            'undated_rows'=>$pull['undated_rows'],
             'diff'=>(object) ['approved_records'=>$approvedCount, 'added'=>$added, 'removed'=>$removed,
                 'changed'=>$changed, 'short_pull'=>$short, 'new_photos'=>$newPhotos],
             'photos'=>(object) ['count'=>$pull['photo_count'], 'fetched'=>$pull['photos_fetched'],
