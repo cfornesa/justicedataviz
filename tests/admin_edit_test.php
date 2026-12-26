@@ -72,12 +72,14 @@ edit_check((int)$db->query('SELECT COUNT(*) FROM information_schema.tables WHERE
 $tmp = sys_get_temp_dir() . '/jdv-edit-' . bin2hex(random_bytes(8));
 mkdir($tmp, 0700);
 $config = "$tmp/config.php";
+file_put_contents("$tmp/clock", (string)time());
 file_put_contents($config, <<<'CONFIG'
 <?php
 return [
     'host'=>getenv('JDV_EDIT_HOST'), 'database'=>getenv('JDV_EDIT_DATABASE'),
     'username'=>getenv('JDV_TEST_USER'), 'password'=>getenv('JDV_TEST_PASSWORD'),
     'admin'=>['password_hash'=>getenv('JDV_EDIT_HASH'), 'code_root'=>getenv('JDV_EDIT_ROOT'),
+        'clock'=>static fn(): int => (int)file_get_contents(getenv('JDV_EDIT_ROOT') . '/clock'),
         'data_dir'=>getenv('JDV_EDIT_ROOT'), 'pending_dir'=>getenv('JDV_EDIT_ROOT'), 'php_binary'=>PHP_BINARY],
 ];
 CONFIG);
@@ -188,7 +190,7 @@ try {
     $draft = $db->query('SELECT rev_id FROM ' . jdv_admin_table('admin_drafts') . " WHERE slug = 'police-murders'")->fetchColumn();
     $revision = jdv_admin_revision($db, $slug, (int)$draft);
     $n = $auditCount();
-    [$status, $confirm] = $post(['action'=>'publish']);
+    [$status, $confirm] = $post(['action'=>'publish'] + $body);
     edit_check($status === 200 && str_contains($confirm, 'Confirm Publish') && str_contains($confirm, 'Draft revision')
         && $request($url)[1] === $before[1] && $auditCount() === $n, 'E5 first step');
     $confirmToken = $token($confirm, 'confirm_csrf');
@@ -274,14 +276,57 @@ try {
         throw $e;
     }
     $liveBefore = $db->query("SELECT * FROM exhibits WHERE slug = 'police-murders'")->fetch();
-    [$status, $confirm] = $post(['action'=>'publish']);
+    [$status, $confirm] = $post(['action'=>'publish_revision','revision_id'=>(string)$badId]);
     edit_check($status === 200, 'L3 screen confirmation');
-    [$status, $response] = $post(['action'=>'publish', 'confirm_csrf'=>$token($confirm, 'confirm_csrf')]);
+    [$status, $response] = $post(['action'=>'publish_revision','revision_id'=>(string)$badId, 'confirm_csrf'=>$token($confirm, 'confirm_csrf')]);
     edit_check($status === 200 && str_contains($response, '<p role="alert">Missing marker: data-jdv-plain-link</p>')
         && !str_contains($response, 'Publication could not be updated.'), 'L3 screen named refusal');
     edit_check($db->query("SELECT * FROM exhibits WHERE slug = 'police-murders'")->fetch() === $liveBefore
         && jdv_admin_published($db, $slug) === $published, 'L3 screen unchanged');
     echo "L3 screen PASS\n";
+    jdv_admin_discard_draft($db, $slug);
+    // Publish directly from the editor, including browser textarea line endings.
+    $typed = array_intersect_key($liveBefore, array_flip(jdv_admin_body_fields()));
+    $typed['title'] = 'Direct publish test';
+    $typed['description'] .= "\nSecond line";
+    $wire = array_map(static fn($v) => str_replace("\n", "\r\n", str_replace("\r\n", "\n", $v)), $typed);
+    $n = (int)$db->query('SELECT COUNT(*) FROM ' . jdv_admin_table('admin_revisions'))->fetchColumn();
+    [$status, $confirm] = $post(['action'=>'publish'] + $wire);
+    edit_check($status === 200 && str_contains($confirm, 'Confirm Publish'), 'Direct publish confirmation');
+    edit_check($post(['action'=>'publish','confirm_csrf'=>$token($confirm, 'confirm_csrf')])[0] === 200, 'Direct confirm');
+    edit_check(str_contains($request($url)[1], 'Direct publish test'), 'Typed text serves');
+    $count = static fn() => (int)$db->query('SELECT COUNT(*) FROM ' . jdv_admin_table('admin_revisions'))->fetchColumn();
+    edit_check($count() === $n + 1, 'One revision');
+    [$status, $form] = $post(['action'=>'publish'] + $wire);
+    edit_check($status === 200 && str_contains($form, 'Already published.') && $count() === $n + 1, 'Unchanged publish');
+    $bad = array_replace($typed, ['source_url'=>'ftp://example.org']);
+    [$status, $form] = $post(['action'=>'publish'] + $bad);
+    edit_check($status === 200 && str_contains($form, 'source_url: http or https required')
+        && str_contains($form, 'ftp://example.org') && $count() === $n + 1, 'Invalid publish retained');
+    foreach (['revert','discard_draft'] as $action) {
+        [$status, $form] = $post(['action'=>$action] + array_replace($typed, ['title'=>'Unsaved test']));
+        edit_check($status === 200 && str_contains($form, 'Unsaved changes kept') && str_contains($form, 'Unsaved test'), 'Retain ' . $action);
+    }
+    [$status, $confirm] = $post(['action'=>'publish'] + array_replace($typed, ['title'=>'Pending timeout test']));
+    edit_check($status === 200 && str_contains($confirm, 'Pending timeout test'), 'Timeout confirmation retains text');
+    $ct = $token($confirm, 'confirm_csrf');
+    $beforeTimeout = $request($url)[1];
+    $auditBefore = $auditCount();
+    file_put_contents("$tmp/clock", (string)((int)file_get_contents("$tmp/clock") + 1800));
+    edit_check($post(['action'=>'publish','confirm_csrf'=>$ct])[0] === 404, 'Expired confirmation');
+    edit_check($post(['action'=>'publish'] + $typed)[0] === 404
+        && $request($url)[1] === $beforeTimeout && $auditCount() === $auditBefore, 'Expired publish side effects');
+    // Start a fresh session, then expire it before the initial Publish.
+    [, $login, $headers] = $request('/owner-admin/');
+    $freshCookie = $cookieFrom($headers);
+    [, $signed, $headers] = $request('/owner-admin/', ['action'=>'login','csrf'=>$token($login),'password'=>$password], $freshCookie);
+    $freshCookie = $cookieFrom($headers);
+    $freshCsrf = $token($signed);
+    $auditBefore = $auditCount();
+    file_put_contents("$tmp/clock", (string)((int)file_get_contents("$tmp/clock") + 1800));
+    edit_check($request('/owner-admin/', ['action'=>'publish','slug'=>$slug,'csrf'=>$freshCsrf] + $typed, $freshCookie)[0] === 404
+        && $request($url)[1] === $beforeTimeout && $auditCount() === $auditBefore, 'Expired initial publish');
+    echo "Direct publish, validation, retention and expiry PASS\n";
     foreach (['/government-killings','/gaza','/media-mentions','/ice','/incarceration',
               '/police-murders?view=plain','/police-murders/embed'] as $path) {
         edit_check($request($path)[0] === 200, 'Public route ' . $path);

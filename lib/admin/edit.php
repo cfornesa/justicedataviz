@@ -62,11 +62,21 @@ function jdv_admin_edit_form(string $slug, array $state, ?array $typed = null, s
     $pub = $state['published'];
     $draft = $state['draft'];
     $values = $typed ?? $draft ?? $pub;
-    $body = '<h1>Edit ' . $e($pub['title']) . '</h1><nav><a href="?v=edit">Exhibits</a> · '
-        . '<a href="?v=history&amp;slug=' . rawurlencode($slug) . '">History</a></nav>';
+    $body = '<h1>Edit ' . $e($pub['title']) . '</h1><nav><a target="_blank" href="?v=edit">Exhibits</a> · '
+        . '<a target="_blank" href="?v=history&amp;slug=' . rawurlencode($slug) . '">History</a></nav>';
     if ($notice !== '') $body .= '<p role="' . ($error ? 'alert' : 'status') . '">' . $e($notice) . '</p>';
     $body .= jdv_admin_edit_summary($state, $draft);
-    $body .= '<form method="post" action="/owner-admin/">' . jdv_admin_edit_hidden('save_draft', $slug);
+    $body .= jdv_admin_editor_fields($slug, $state, $values) . jdv_admin_edit_guard();
+    jdv_admin_layout('Edit exhibit', $body);
+}
+
+function jdv_admin_editor_fields(string $slug, array $state, array $values): string
+{
+    $e = 'jdv_admin_escape';
+    $draft = $state['draft'];
+    $body = '<form id="editor" method="post" action="/owner-admin/" target="_blank">'
+        . '<input type="hidden" name="slug" value="' . $e($slug) . '">'
+        . '<input type="hidden" name="csrf" value="' . $e(jdv_admin_csrf()) . '">';
     $labels = ['title'=>'Title', 'description'=>'Description', 'html'=>'HTML', 'css'=>'CSS', 'js'=>'JS',
         'source_name'=>'Source name', 'source_url'=>'Source URL', 'credit_line'=>'Credit line'];
     foreach ($labels as $field => $label) {
@@ -86,12 +96,61 @@ function jdv_admin_edit_form(string $slug, array $state, ?array $typed = null, s
         $body .= '<option value="' . $theme . '"' . (($values['embed_theme_default'] ?? '') === $theme ? ' selected' : '')
             . '>' . $theme . '</option>';
     }
-    $body .= '</select></label></p><button type="submit">Save draft</button></form>';
-    foreach (['publish'=>'Publish', 'revert'=>'Revert'] + ($draft ? ['discard_draft'=>'Discard draft'] : []) as $action => $label) {
-        $body .= '<form method="post" action="/owner-admin/">' . jdv_admin_edit_hidden($action, $slug)
-            . '<button type="submit">' . $label . '</button></form>';
+    $body .= '</select></label></p>';
+    foreach (['save_draft'=>'Save draft', 'publish'=>'Publish', 'revert'=>'Revert']
+        + ($draft ? ['discard_draft'=>'Discard draft'] : []) as $action => $label) {
+        $body .= '<button type="submit" name="action" value="' . $action . '">' . $label . '</button> ';
     }
-    jdv_admin_layout('Edit exhibit', $body);
+    $body .= '<p id="edit-error" role="alert"></p></form>';
+    return $body;
+}
+
+/** Keep the original form available until the server accepts the request. */
+function jdv_admin_edit_guard(): string
+{
+    return <<<'HTML'
+<script>
+(function () {
+  document.querySelectorAll('#editor, #edit-confirm').forEach(function (form) {
+  var editor = form.id === 'editor';
+  var error = form.querySelector('[role=alert]') || document.getElementById('confirm-error');
+  function snapshot() {
+    return JSON.stringify(Array.from(new FormData(form)).filter(function (pair) {
+      return pair[0] !== 'action';
+    }));
+  }
+  var initial = snapshot();
+  document.addEventListener('click', function (event) {
+    if (editor && event.target.closest('a') && snapshot() !== initial &&
+        !confirm('You have unsaved changes. Leave the editor?')) event.preventDefault();
+  });
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    var data = new FormData(form);
+    if (event.submitter && event.submitter.name) data.set(event.submitter.name, event.submitter.value);
+    error.textContent = '';
+    form.inert = true;
+    try {
+      var response = await fetch(form.action, {method: 'POST', body: new URLSearchParams(data)});
+      if (response.status === 404) {
+        error.textContent = 'Your session may have expired. Your text is still here. Sign in again in another tab, then retry.';
+        return;
+      }
+      if (!response.ok) throw new Error();
+      var html = await response.text();
+      document.open();
+      document.write(html);
+      document.close();
+    } catch (_) {
+      error.textContent = 'The request failed. Your text is still here. Check the result before retrying.';
+    } finally {
+      form.inert = false;
+    }
+  });
+  });
+})();
+</script>
+HTML;
 }
 
 function jdv_admin_edit_history(PDO $db, string $slug, array $state): void
@@ -135,26 +194,54 @@ function jdv_admin_edit_post(PDO $db, string $slug, string $action): void
 {
     $state = jdv_admin_edit_state($db, $slug);
     $pub = $state['published'];
-    if ($action === 'save_draft') {
+    $hasTyped = array_key_exists('title', $_POST);
+    if ($hasTyped && !isset($_POST['confirm_csrf'])) {
         $typed = [];
         foreach (jdv_admin_body_fields() as $field) {
-            $typed[$field] = is_string($_POST[$field] ?? null) ? $_POST[$field] : '';
+            $typed[$field] = is_string($_POST[$field] ?? null) ? str_replace("\r\n", "\n", $_POST[$field]) : '';
         }
-        try {
-            jdv_admin_validate_body($typed, $pub['html']);
-            $same = !jdv_admin_edit_changes($state['draft'] ?? $pub, $typed);
-            if (!$same) jdv_admin_save_draft($db, $slug, $typed, (int)($state['draft']['id'] ?? $pub['id']));
-            jdv_admin_action_result($db, $same, 'owner', 'draft', $slug);
-            $state = jdv_admin_edit_state($db, $slug);
-            jdv_admin_edit_form($slug, $state, null, $same && $state['draft'] === null
-                ? 'No changes to save; the public page has not changed' : 'Draft saved; the public page has not changed');
-        } catch (InvalidArgumentException $ex) {
-            jdv_admin_action($db, 'owner', 'draft', 'fail', $slug, null, 'Operation failed');
-            jdv_admin_edit_form($slug, $state, $typed, $ex->getMessage(), true);
-        } catch (Throwable) {
-            jdv_admin_action($db, 'owner', 'draft', 'fail', $slug, null, 'Operation failed');
-            jdv_admin_edit_form($slug, $state, $typed, 'Draft could not be saved.', true);
+        $normalize = static function (array $body): array {
+            foreach (jdv_admin_body_fields() as $field) $body[$field] = str_replace("\r\n", "\n", $body[$field]);
+            return $body;
+        };
+        $base = $state['draft'] ?? $pub;
+        $same = !jdv_admin_edit_changes($normalize($base), $typed);
+        if (in_array($action, ['revert', 'discard_draft'], true) && !$same) {
+            jdv_admin_edit_form($slug, $state, $typed, 'Unsaved changes kept. Save or publish them before continuing.', true);
+            return;
         }
+        if (in_array($action, ['save_draft', 'publish'], true)) {
+            try {
+                jdv_admin_validate_body($typed, $pub['html']);
+                $matchesPub = !jdv_admin_edit_changes($normalize($pub), $typed);
+                if (!$same && !$matchesPub) {
+                    jdv_admin_save_draft($db, $slug, $typed, (int)$base['id']);
+                }
+                if ($action === 'save_draft') {
+                    if (!$same && $matchesPub && $state['draft']) {
+                        jdv_admin_discard_draft($db, $slug);
+                    }
+                    jdv_admin_action_result($db, $same || $matchesPub, 'owner', 'draft', $slug);
+                    jdv_admin_edit_form($slug, jdv_admin_edit_state($db, $slug), null,
+                        $same ? 'No changes to save; the public page has not changed' : ($matchesPub ? 'Draft discarded; the public page has not changed' : 'Draft saved; the public page has not changed'));
+                    return;
+                }
+                if ($matchesPub) {
+                    jdv_admin_action_result($db, true, 'owner', 'publish', $slug);
+                    jdv_admin_edit_form($slug, $state, $typed, 'Already published.');
+                    return;
+                }
+                $state = jdv_admin_edit_state($db, $slug);
+            } catch (Throwable $ex) {
+                jdv_admin_action($db, 'owner', 'draft', 'fail', $slug, null, 'Operation failed');
+                jdv_admin_edit_form($slug, $state, $typed,
+                    $ex instanceof InvalidArgumentException ? $ex->getMessage() : 'Draft could not be saved.', true);
+                return;
+            }
+        }
+    } elseif (in_array($action, ['save_draft', 'publish'], true)
+        && !isset($_POST['confirm_csrf']) && !isset($_POST['revision_id'])) {
+        jdv_admin_not_found('/owner-admin/');
         return;
     }
     if ($action === 'discard_draft') {
@@ -201,7 +288,7 @@ function jdv_admin_edit_post(PDO $db, string $slug, string $action): void
         }
         if (!$result['changed']) jdv_admin_action_result($db, true, 'owner', $action === 'revert' ? 'revert' : 'publish', $slug);
         jdv_admin_edit_form($slug, jdv_admin_edit_state($db, $slug), null,
-            $result['drift'] ? 'Live page drift detected.' : ($result['changed'] ? 'Publication updated.' : 'Already done.'));
+            $result['drift'] ? 'Live page drift detected.' : ($result['changed'] ? 'Publication updated.' : 'Already published.'));
         return;
     }
     $target = jdv_admin_edit_target($db, $slug, $action, $state, $id);
@@ -213,10 +300,13 @@ function jdv_admin_edit_post(PDO $db, string $slug, string $action): void
         . '<p>Published revision ' . (int)$pub['rev_no'] . ' · '
         . ($target ? ($action === 'publish' ? 'Draft revision ' : 'Target revision ') . (int)$target['rev_no'] : 'No target revision') . '</p>'
         . jdv_admin_edit_summary($state, $target)
-        . '<form method="post" action="/owner-admin/">' . jdv_admin_edit_hidden($action, $slug)
+        . '<form id="edit-confirm" method="post" action="/owner-admin/" target="_blank">' . jdv_admin_edit_hidden($action, $slug)
         . ($id !== null ? '<input type="hidden" name="revision_id" value="' . $id . '">' : '')
         . '<input type="hidden" name="confirm_csrf" value="' . $token . '">'
         . '<button type="submit">Confirm ' . $label . '</button></form>'
-        . '<p><a href="?v=edit&amp;slug=' . rawurlencode($slug) . '">Cancel</a></p>';
+        . '<p id="confirm-error" role="alert"></p><p><a href="?v=edit&amp;slug=' . rawurlencode($slug) . '">Cancel</a></p>'
+        . ($action === 'publish' && $target ? '<details open><summary>Saved editor text</summary>'
+            . jdv_admin_editor_fields($slug, $state, $target) . '</details>' : '')
+        . jdv_admin_edit_guard();
     jdv_admin_layout('Confirm ' . $label, $body);
 }

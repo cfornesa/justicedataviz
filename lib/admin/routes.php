@@ -131,6 +131,7 @@ function jdv_admin_edit_routes(): void
     try {
         $config = jdv_admin_config();
         jdv_admin_session($config);
+        // Expired and signed-out requests share the same 404. The editor retains its form until a successful response.
         if (!isset($_COOKIE['jdv_admin']) || $_COOKIE['jdv_admin'] !== session_id() ||
             !jdv_admin_session_valid(jdv_admin_now($config))) {
             jdv_admin_not_found($path);
