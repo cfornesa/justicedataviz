@@ -70,7 +70,8 @@ function jdv_admin_action(PDO $db, string $actor, string $action, string $result
         !in_array($result, ['ok', 'noop', 'fail'], true) ||
         ($slug !== null && !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) ||
         ($target !== null && !preg_match('/^(?:[0-9]{1,20}|[0-9]{4}-W[0-9]{2})$/D', $target)) ||
-        ($detail !== null && !in_array($detail, ['Already done', 'Operation failed'], true)) ||
+        ($detail !== null && !in_array($detail, ['Already done', 'Operation failed', 'Draft saved', 'Draft discarded',
+            'No draft change', 'No draft to discard', 'Draft save failed', 'Draft discard failed'], true)) ||
         ($slug !== null && strlen($slug) > 100)) {
         throw new InvalidArgumentException('Invalid audit entry.');
     }
