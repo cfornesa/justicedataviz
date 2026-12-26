@@ -38,9 +38,42 @@ function cards_render(array $config, PDO $db): string
 function cards_field(string $html, string $key, ?string $value): void
 {
     $expected = '<dt>' . jdv_admin_escape($key) . '</dt><dd>' .
-        jdv_admin_escape($value ?? '—') . '</dd>';
+        jdv_admin_escape($value ?? 'not recorded') . '</dd>';
     cards_check(str_contains($html, $expected), "Missing field $key");
 }
+
+// C8: status mapping.
+$now = strtotime('2026-12-21 08:00:00 UTC');
+$entry = static fn(int $age, array $more = []) => ['status'=>$more + ['state'=>'ok', 'stale_reason'=>null,
+    'last_good_at'=>gmdate('Y-m-d\TH:i:s\Z', $now - $age), 'last_attempt_at'=>gmdate('Y-m-d\TH:i:s\Z', $now - $age),
+    'last_error'=>null]];
+$job = static fn(string $state, int $age = 60) => ['id'=>1, 'state'=>$state,
+    'requested_at'=>gmdate('Y-m-d H:i:s', $now - $age), 'finished_at'=>gmdate('Y-m-d H:i:s', $now - $age)];
+$failedPull = ['state'=>'stale', 'stale_reason'=>'failed_pull'];
+foreach ([
+    '7 days 23 h' => [$entry(8 * 86400 - 3600), null, 'Fresh'],
+    '8 days' => [$entry(8 * 86400), null, 'Fresh'],
+    '8 days 1 s' => [$entry(8 * 86400 + 1), null, 'Stale'],
+    'failed last run' => [$entry(3600, $failedPull), null, 'Failed'],
+    'failed and old' => [$entry(30 * 86400, $failedPull), null, 'Failed'],
+    'queued' => [$entry(3600), $job('queued'), 'Running'],
+    'running' => [$entry(3600, $failedPull), $job('running'), 'Running'],
+    'no status file' => ['not recorded', null, 'Stale'],
+    'unreadable status file' => ['status unreadable', null, 'Stale'],
+    'failed job, no status' => ['not recorded', $job('failed'), 'Failed'],
+    'failed job after good run' => [$entry(3600), $job('failed', 60), 'Failed'],
+    'good run after failed job' => [$entry(60), $job('failed', 3600), 'Fresh'],
+    'locked job' => [$entry(3600), $job('locked'), 'Fresh'],
+    'source behind' => [$entry(3600, ['state'=>'stale', 'stale_reason'=>'source_behind']), null, 'Fresh'],
+    'one old layer' => [$entry(3600) + ['old'=>$entry(9 * 86400)['status']], null, 'Stale'],
+] as $name => [$status, $latest, $word]) {
+    $got = jdv_admin_card_state($status, $latest, $now);
+    cards_check($got['word'] === $word, "C8 $name: {$got['word']}");
+    cards_check($got['actions'] === ['Fresh'=>['refresh'], 'Stale'=>['refresh-primary'],
+        'Failed'=>['view-failure','refresh'], 'Running'=>[]][$word], "C8 $name actions");
+}
+cards_check(jdv_admin_card_schedule('0 8 * * 1') === 'Weekly, Mondays at 08:00 UTC (02:00 CST, 03:00 CDT)', 'C8 schedule');
+echo "C8 PASS\n";
 
 $root = dirname(__DIR__);
 $tmp = sys_get_temp_dir() . '/jdv-cards-test-' . bin2hex(random_bytes(10));
@@ -65,6 +98,7 @@ try {
             'police-murders' => 'ok',
             'media-mentions' => 'stale-behind',
             'ice' => 'stale-failed',
+            'gaza' => 'stale-failed',
             default => 'ok'
         };
         $status = json_decode(file_get_contents("$root/tests/fixtures/status/$fixture.json"), true, 512, JSON_THROW_ON_ERROR);
@@ -112,24 +146,40 @@ try {
     $before = cards_snapshot($tmp);
     $changes = $db->query('SELECT total_changes()')->fetchColumn();
     $html = cards_render($config, $db);
-    cards_check(substr_count($html, '<section class="pending-card">') === 6, 'C1 six cards');
-    preg_match_all('~<section class="pending-card">.*?</section>~s', $html, $sections);
+    cards_check(substr_count($html, '<section class="admin-card">') === 6, 'C1 six cards');
+    preg_match_all('~<section class="admin-card">.*?</section>~s', $html, $sections);
     $i = 0;
     foreach ($registry as $slug => $spec) {
         $section = $sections[0][$i++];
         cards_field($section, 'Slug', $slug);
         cards_field($section, 'Run place', $spec['place']);
         cards_field($section, 'Refresh script', $spec['script']);
-        cards_field($section, 'Arguments', implode(' ', $spec['args']));
+        cards_field($section, 'Arguments', implode(' ', $spec['args']) ?: 'none');
         cards_check(str_contains($section, '<h2>Title ' . $slug . '</h2>'), 'C1 title');
         $s = json_decode(file_get_contents("$live/status/{$spec['status']}.json"));
         foreach ($slug === 'gaza' ? $s->layers : ['status'=>$s] as $layer => $entry) {
-            foreach (['last_attempt_at','last_good_at','state','stale_reason','last_error'] as $key) {
-                cards_field($section, ($slug === 'gaza' ? "$layer " : '') . $key, $entry->$key);
+            $keys = $spec['place'] === 'host' ? ['last_attempt_at','last_good_at','state','stale_reason','last_error']
+                : ['last_attempt_at','last_good_at','last_error'];
+            foreach ($keys as $key) {
+                $missing = in_array($key, ['stale_reason','last_error'], true) ? 'none recorded' : null;
+                cards_field($section, ($slug === 'gaza' ? "$layer " : '') . $key, $entry->$key ?? $missing);
             }
         }
-        if ($spec['cron'] === null) cards_field($section, 'Next run', 'off-host, manual upload');
-        else cards_field($section, 'Schedule (declared UTC)', $spec['cron']);
+        if ($spec['place'] === 'off-host') {
+            cards_check(str_contains($section, '<strong>Updated by manual upload</strong>: last good update 2026-12-18 (UTC).'),
+                'C1 off-host line');
+            cards_check(!str_contains($section, 'admin-status') && !preg_match('/\b(Fresh|Stale|Failed|Running)\b/', $section)
+                && !str_contains($section, '<button'), 'C1 off-host no word or action');
+        } else {
+            cards_field($section, 'Schedule (declared UTC)', $spec['cron']);
+            cards_check(substr_count($section, 'class="admin-status ') === 1, 'C1 one status word');
+            cards_check(str_contains($section, 'Fresh means a successful run within 8 days.'), 'C1 printed rule');
+            $failed = $slug === 'gaza';
+            cards_check(str_contains($section, 'admin-status-' . ($failed ? 'failed' : 'fresh') . '"'), 'C1 word');
+            cards_check(substr_count($section, 'View failure</summary>') === ($failed ? 1 : 0), 'C1 view failure');
+            cards_check(substr_count($section, '>Refresh</button>') === 1
+                && str_contains($section, 'admin-btn-secondary" aria-label="Refresh '), 'C1 refresh');
+        }
     }
     cards_field($html, 'Live revision', '7');
     cards_field($html, 'Drift', 'no');
@@ -163,10 +213,10 @@ try {
     $html = cards_render($config, $db);
     cards_field($html, 'Last run', 'status unreadable');
     cards_field($html, 'Last run', 'not recorded');
+    cards_check(str_contains($html, 'there is no status file.'), 'C3 reason in words');
     echo "C3 PASS\n";
     cards_field($html, 'stale_reason', 'source_behind');
     cards_field($html, 'last_good_at', '2026-12-19T08:00:00Z');
-    cards_field($html, 'stale_reason', 'failed_pull');
     cards_field($html, 'last_good_at', '2026-12-18T08:00:00Z');
     cards_field($html, 'last_error', '<script>x</script>');
     cards_check(!str_contains($html, '<script>x</script>'), 'C4 escape');

@@ -1,0 +1,147 @@
+/* Admin pages. Extends tokens.css (Slice 7 design system); loaded after shell.css. */
+:root {
+  --jdv-admin-surface: #141922;
+  --jdv-admin-border: #252d3b;
+  --jdv-admin-control-border: #8a94a6;
+  --jdv-admin-primary-bg: #ffffff;
+  --jdv-admin-primary-hover: #dfe4ec;
+  --jdv-admin-primary-text: #0c0f14;
+  --jdv-admin-secondary-hover: #252d3b;
+  --jdv-admin-fresh: #4ade80;
+  --jdv-admin-stale: #fbbf24;
+  --jdv-admin-failed: #f87171;
+  --jdv-admin-running: #7dd3fc;
+}
+
+.admin-shell {
+  width: 100%;
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: 1rem 0.75rem 2rem;
+  overflow-wrap: anywhere;
+  color: var(--jdv-color-text);
+}
+
+.admin-shell h1 { font-size: 1.5rem; line-height: 1.2; }
+.admin-shell h2 { font-size: 1.15rem; line-height: 1.3; margin: 0 0 0.5rem; }
+
+/* Card shell. .pending-card is the name the other admin pages already use. */
+.admin-card,
+.admin-shell .pending-card {
+  background: var(--jdv-admin-surface);
+  border: 1px solid var(--jdv-admin-border);
+  border-radius: var(--jdv-radius-panel);
+  padding: 1rem;
+  margin-block-end: 1rem;
+  min-inline-size: 0;
+}
+
+/* One button system. Secondary is the default; primary is opted into. */
+.admin-shell button,
+.admin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--jdv-size-button);
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--jdv-color-text);
+  background: transparent;
+  border: 1px solid var(--jdv-admin-control-border);
+  border-radius: var(--jdv-radius-button);
+  cursor: pointer;
+}
+.admin-shell button:hover,
+.admin-btn:hover { background: var(--jdv-admin-secondary-hover); }
+
+.admin-shell button.admin-btn-primary,
+.admin-shell .admin-btn-primary {
+  color: var(--jdv-admin-primary-text);
+  background: var(--jdv-admin-primary-bg);
+  border-color: var(--jdv-admin-primary-bg);
+}
+.admin-shell button.admin-btn-primary:hover,
+.admin-shell .admin-btn-primary:hover { background: var(--jdv-admin-primary-hover); }
+
+.admin-shell :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: var(--jdv-focus-ring-width) solid var(--jdv-color-focus);
+  outline-offset: var(--jdv-focus-ring-offset);
+}
+
+.admin-shell :is(input, select, textarea) {
+  max-inline-size: 100%;
+  min-block-size: var(--jdv-size-button);
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  color: var(--jdv-color-text);
+  background: #0c0f14;
+  border: 1px solid var(--jdv-admin-control-border);
+  border-radius: var(--jdv-radius-tooltip);
+}
+.admin-shell textarea { inline-size: 100%; }
+.admin-shell label { display: inline-block; max-inline-size: 100%; margin-block-end: 0.5rem; }
+.admin-shell img { max-inline-size: 100%; }
+
+/* Status word: a mark plus a word. Not a control, so no border or fill of its own. */
+.admin-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.admin-status-mark {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  flex: none;
+  background: var(--jdv-admin-mark);
+  forced-color-adjust: none;
+}
+.admin-status-fresh { --jdv-admin-mark: var(--jdv-admin-fresh); }
+.admin-status-fresh .admin-status-mark { border-radius: 50%; }
+.admin-status-stale { --jdv-admin-mark: var(--jdv-admin-stale); }
+.admin-status-stale .admin-status-mark { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.admin-status-failed { --jdv-admin-mark: var(--jdv-admin-failed); }
+.admin-status-running { --jdv-admin-mark: var(--jdv-admin-running); }
+.admin-status-running .admin-status-mark {
+  background: transparent;
+  border: 0.2rem solid var(--jdv-admin-mark);
+  border-radius: 50%;
+}
+@media (forced-colors: active) {
+  .admin-status { --jdv-admin-mark: CanvasText; }
+}
+
+.admin-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0 0 0.75rem;
+}
+.admin-summary dt { color: var(--jdv-color-text-muted); }
+.admin-summary dd { margin: 0; }
+@media (max-width: 30rem) {
+  .admin-summary { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .admin-summary dd { margin-block-end: 0.5rem; }
+}
+
+.admin-note { color: var(--jdv-color-text-muted); font-size: 0.9rem; }
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--jdv-gap-button);
+  margin-block: 0.75rem;
+}
+.admin-actions form { margin: 0; }
+
+.admin-disclosure > summary {
+  min-block-size: var(--jdv-size-button);
+  padding-block: 0.6rem;
+  cursor: pointer;
+}
+.admin-disclosure > summary.admin-btn { list-style: none; padding-block: 0.5rem; }
+.admin-disclosure > summary.admin-btn::-webkit-details-marker { display: none; }
+.admin-disclosure[open] > summary { margin-block-end: 0.5rem; }
