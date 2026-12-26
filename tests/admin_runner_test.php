@@ -203,7 +203,7 @@ try {
 
     foreach ([
         '4f7aedff3812e4960a710c9d434e1e2d8bc06bec' => ['scripts/pull_gaza.php','scripts/pull_media.php','lib/pipeline.php'],
-        'bccf9007c73b808db0916954858fb75fd5893795' => ['scripts/cron_refresh_police.php','scripts/build_police_data.php'],
+        'bccf9007c73b808db0916954858fb75fd5893795' => ['scripts/cron_refresh_police.php'],
     ] as $pin => $files) {
         $proc = proc_open(['git','diff',$pin,'--',...$files],
             [1=>['pipe','w'],2=>['redirect',1]], $pipes, $root);
@@ -212,6 +212,10 @@ try {
         fclose($pipes[1]);
         runner_check(proc_close($proc) === 0 && $diff === '', 'R9 unchanged pipelines');
     }
+    // The build script changed by owner ruling (#102: store undated rows). Pinned by
+    // content, so a squash merge cannot strand the pin.
+    runner_check(hash_file('sha256', "$root/scripts/build_police_data.php")
+        === 'aff498cb906be04c37d3ae2fdf6f4aa90d15ec356478df48cd790248749f8da9', 'R9 unchanged pipelines');
     echo "R9 PASS\n";
 } finally {
     if (is_resource($server)) { proc_terminate($server); proc_close($server); }
