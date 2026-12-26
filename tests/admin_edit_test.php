@@ -83,7 +83,7 @@ eval(require('fs').readFileSync(0, 'utf8'));
     for (const form of forms) await press(form);
     status = 404;
     await press(forms[0]);
-    console.log(JSON.stringify({sent, written, expired: forms[0].error.textContent.startsWith('Your session may have expired')}));
+    console.log(JSON.stringify({sent, written, message: forms[0].error.textContent}));
 })();
 JS;
     $proc = @proc_open(['node', '-e', $harness], [0=>['pipe','r'], 1=>['pipe','w'], 2=>['pipe','w']], $pipes);
@@ -100,9 +100,17 @@ if (trim((string)@shell_exec('command -v node')) === '') {
     echo "E10 not run: node is not installed\n";
 } else {
     $guard = json_decode(edit_guard_run(jdv_admin_edit_guard()), true);
-    edit_check($guard === ['sent'=>array_fill(0, 3, '/owner-admin/'), 'written'=>2, 'expired'=>true],
+    $message = (string)($guard['message'] ?? '');
+    unset($guard['message']);
+    edit_check($guard === ['sent'=>array_fill(0, 3, '/owner-admin/'), 'written'=>2],
         'E10 editor script posts to the form action: ' . json_encode($guard));
     echo "E10 PASS\n";
+    // E11: an open page cannot retry after sign-in (its form token is stale), so the message must not say to.
+    edit_check(str_starts_with($message, 'Your session may have expired. Your text is still here.')
+        && !preg_match('/retry|try again/i', $message), 'E11 no retry promise: ' . $message);
+    foreach (['/copy/i', '~/owner-admin/~', '/reload/i', '/paste/i'] as $part)
+        edit_check(preg_match($part, $message) === 1, "E11 missing $part: $message");
+    echo "E11 PASS\n";
 }
 
 $dsn = getenv('JDV_TEST_DB');
