@@ -154,7 +154,8 @@ function jdv_admin_edit_guard(): string
     error.textContent = '';
     form.inert = true;
     try {
-      var response = await fetch(form.action, {method: 'POST', body: new URLSearchParams(data)});
+      // Not form.action: a control named "action" replaces that property on the form.
+      var response = await fetch(form.getAttribute('action'), {method: 'POST', body: new URLSearchParams(data)});
       if (response.status === 404) {
         error.textContent = 'Your session may have expired. Your text is still here. Sign in again in another tab, then retry.';
         return;

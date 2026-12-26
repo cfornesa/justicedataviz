@@ -56,6 +56,55 @@ foreach (['title'=>'title: required', 'source_url'=>'source_url:', 'embed_theme_
 }
 echo "E7 validation PASS\n";
 
+// E10: run the editor script against forms whose `action` property is shadowed by a control named
+// "action", as a browser shadows it. It must still post to the form's action attribute.
+function edit_guard_run(string $script): string
+{
+    $harness = <<<'JS'
+const sent = [];
+let written = 0;
+const forms = ['editor', 'edit-confirm'].map(id => {
+    const error = {textContent: ''};
+    return {id, error, inert: false,
+        action: {toString: () => '[object RadioNodeList]'},
+        getAttribute: name => name === 'action' ? '/owner-admin/' : null,
+        querySelector: () => error,
+        addEventListener(type, fn) { this.submit_ = fn; }};
+});
+global.document = {querySelectorAll: () => forms, getElementById: () => null, addEventListener() {},
+    open() {}, write() { written++; }, close() {}};
+global.FormData = class { constructor() { this.pairs = []; } set() {} [Symbol.iterator]() { return this.pairs[Symbol.iterator](); } };
+global.URLSearchParams = class { constructor() {} };
+let status = 200;
+global.fetch = async url => { sent.push(String(url)); return {status, ok: status === 200, text: async () => ''}; };
+eval(require('fs').readFileSync(0, 'utf8'));
+(async () => {
+    const press = form => form.submit_({preventDefault() {}, submitter: {name: 'action', value: 'publish'}});
+    for (const form of forms) await press(form);
+    status = 404;
+    await press(forms[0]);
+    console.log(JSON.stringify({sent, written, expired: forms[0].error.textContent.startsWith('Your session may have expired')}));
+})();
+JS;
+    $proc = @proc_open(['node', '-e', $harness], [0=>['pipe','r'], 1=>['pipe','w'], 2=>['pipe','w']], $pipes);
+    if (!is_resource($proc)) return '';
+    fwrite($pipes[0], preg_replace('~^\s*<script>|</script>\s*$~', '', $script));
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return proc_close($proc) === 0 ? trim((string)$out) : '';
+}
+require_once $root . '/lib/admin/edit.php';
+if (trim((string)@shell_exec('command -v node')) === '') {
+    echo "E10 not run: node is not installed\n";
+} else {
+    $guard = json_decode(edit_guard_run(jdv_admin_edit_guard()), true);
+    edit_check($guard === ['sent'=>array_fill(0, 3, '/owner-admin/'), 'written'=>2, 'expired'=>true],
+        'E10 editor script posts to the form action: ' . json_encode($guard));
+    echo "E10 PASS\n";
+}
+
 $dsn = getenv('JDV_TEST_DB');
 if (!$dsn) {
     echo "INDETERMINATE: E1–E6, E7 form and E8 require a disposable database; E9 and E7 validation passed.\n";
