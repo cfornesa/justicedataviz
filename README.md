@@ -1,4 +1,6 @@
 # Justice Data Viz
+<img src="assets/logo-justice-data-viz.jpg" alt="Justice Data Viz logo" width="185">
+
 
 The new justicedataviz.com: six interactive Three.js data exhibits that replace the current Power BI site on the same domain.
 
