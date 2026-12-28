@@ -19,7 +19,7 @@ function jdv_admin_layout(string $title, string $body, bool $wrap = true): void
   <title>{$title} — Justice Data Viz</title>
   <link rel="stylesheet" href="/assets/shell.css?v=1.6.0">
   <link rel="stylesheet" href="/assets/design/tokens.css?v=1.3.0">
-  <link rel="stylesheet" href="/assets/design/admin.css?v=1.0.0">
+  <link rel="stylesheet" href="/assets/design/admin.css?v=1.8.0">
 </head>
 <body>
   <main class="admin-shell">{$body}</main>
