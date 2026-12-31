@@ -6,8 +6,9 @@ function jdv_admin_escape(string $value): string
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function jdv_admin_layout(string $title, string $body, bool $wrap = true): void
+function jdv_admin_layout(string $title, string $body, bool $wrap = true, bool $nav = true): void
 {
+    $bar = $nav ? jdv_admin_nav($title) : '';
     $title = jdv_admin_escape($title);
     if ($wrap) $body = jdv_admin_card($body);
     echo <<<HTML
@@ -19,10 +20,10 @@ function jdv_admin_layout(string $title, string $body, bool $wrap = true): void
   <title>{$title} — Justice Data Viz</title>
   <link rel="stylesheet" href="/assets/shell.css?v=1.6.0">
   <link rel="stylesheet" href="/assets/design/tokens.css?v=1.3.0">
-  <link rel="stylesheet" href="/assets/design/admin.css?v=1.0.0">
+  <link rel="stylesheet" href="/assets/design/admin.css?v=1.9.0">
 </head>
 <body>
-  <main class="admin-shell">{$body}</main>
+  {$bar}<main class="admin-shell">{$body}</main>
   <script>
     // A live region present at load is not announced. Re-insert its text once the page has settled.
     document.querySelectorAll('[role="status"]').forEach(function (el) {
@@ -34,6 +35,40 @@ function jdv_admin_layout(string $title, string $body, bool $wrap = true): void
 </body>
 </html>
 HTML;
+}
+
+/**
+ * The one navigation bar. The current section follows from the page title, so a page rendered
+ * after a POST is marked too.
+ */
+function jdv_admin_nav(string $title): string
+{
+    $current = ['Admin home'=>'Admin home', 'Exhibit cards'=>'Exhibit cards', 'Refresh job'=>'Exhibit cards',
+        'Pending Police pulls'=>'Pending', 'Police pull photos'=>'Photo review', 'Police pull'=>'Photo review',
+        'Edit exhibits'=>'Edit exhibits', 'Edit exhibit'=>'Edit exhibits', 'Revision history'=>'Edit exhibits',
+        'Confirm Publish'=>'Edit exhibits', 'Confirm Revert'=>'Edit exhibits', 'Actions log'=>'Actions log'][$title] ?? null;
+    $links = ['Admin home'=>'/owner-admin/', 'Exhibit cards'=>'/owner-admin/?v=cards', 'Pending'=>'/owner-admin/?v=pending',
+        'Photo review'=>jdv_admin_photo_review_url(), 'Edit exhibits'=>'/owner-admin/?v=edit',
+        'Actions log'=>'/owner-admin/?v=log', 'Data and Sources'=>'/sources'];
+    $html = '<nav class="admin-nav" aria-label="Admin"><ul>';
+    foreach ($links as $label => $href)
+        $html .= '<li><a href="' . jdv_admin_escape($href) . '"' . ($label === $current ? ' aria-current="page"' : '')
+            . '>' . $label . '</a></li>';
+    return $html . '</ul></nav>';
+}
+
+/** The waiting pull's photo page, or the Pending page, which says in words that none is waiting. */
+function jdv_admin_photo_review_url(): string
+{
+    try {
+        if (function_exists('jdv_admin_config') && function_exists('jdv_admin_police_pull_list')) {
+            $pull = jdv_admin_police_waiting(jdv_admin_police_pull_list(jdv_admin_config()));
+            if ($pull !== null && $pull['error'] === null) return '/owner-admin/?v=photos&pull=' . rawurlencode($pull['pull']);
+        }
+    } catch (Throwable) {
+        // A store that cannot be read must not take the navigation with it.
+    }
+    return '/owner-admin/?v=pending#photo-review';
 }
 
 /** Card shell. $body is trusted markup built by the caller. */
@@ -88,26 +123,72 @@ function jdv_admin_login_page(string $error): void
   <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
   <button type="submit" class="admin-btn admin-btn-primary">Sign in</button>
 </form>
-HTML);
+HTML, true, false);
 }
 
 function jdv_admin_shell_page(): void
 {
     $csrf = jdv_admin_escape(jdv_admin_csrf());
-    jdv_admin_layout('Signed in', <<<HTML
-<h1>Signed in</h1>
-<nav aria-label="Admin"><ul>
-  <li><a href="/owner-admin/?v=cards">Exhibit cards</a></li>
-  <li><a href="/owner-admin/?v=pending">Pending</a></li>
-  <li><a href="/owner-admin/?v=edit">Edit exhibits</a></li>
-  <li><a href="/owner-admin/?v=log">Actions log</a></li>
-</ul></nav>
-<form method="post" action="/owner-admin/">
-  <input type="hidden" name="action" value="logout">
-  <input type="hidden" name="csrf" value="{$csrf}">
-  <button type="submit">Sign out</button>
-</form>
-HTML);
+    $body = '<h1>Admin home</h1><p>Signed in.</p>' . jdv_admin_card(jdv_admin_home_pending())
+        . jdv_admin_card('<h2>Exhibits</h2>' . jdv_admin_home_exhibits())
+        . '<form method="post" action="/owner-admin/"><input type="hidden" name="action" value="logout">'
+        . '<input type="hidden" name="csrf" value="' . $csrf . '"><button type="submit">Sign out</button></form>';
+    jdv_admin_layout('Admin home', $body, false);
+}
+
+/** The same pending count the cards page shows, and the door to withholding. */
+function jdv_admin_home_pending(): string
+{
+    try {
+        require_once __DIR__ . '/cards.php';
+        $config = jdv_admin_config();
+        $counts = jdv_admin_police_counts($config['data_dir'], $config['pending_dir']);
+        $count = $counts['pending'] . ($counts['invalid'] ? ' (' . $counts['invalid'] . ' cannot be read)' : '');
+    } catch (Throwable) {
+        $count = 'count not available';
+    }
+    return '<h2>Police</h2><p><a href="/owner-admin/?v=pending">Pending Police pulls: ' . jdv_admin_escape($count) . '</a></p>'
+        . '<p><a href="/owner-admin/?v=pending#withhold">Withhold a record or photo</a></p>';
+}
+
+/** One short status line for each exhibit. Read only; the cards page holds the detail. */
+function jdv_admin_home_exhibits(): string
+{
+    try {
+        require_once __DIR__ . '/cards.php';
+        $config = jdv_admin_config();
+        $now = jdv_admin_now($config);
+        $db = jdv_get_pdo();
+        $rows = jdv_admin_card_rows($db);
+        $html = '<ul class="admin-exhibits">';
+        foreach (jdv_admin_exhibits() as $slug => $spec) {
+            $status = jdv_admin_card_status($config['data_dir'], $spec['status']);
+            // The same date rules as the cards page, so the two never disagree.
+            $entries = is_string($status) ? [] : $status;
+            $good = array_map(static fn($e) => $e['last_good_at'] ?? null, $entries);
+            if ($spec['place'] === 'host') {
+                $good = !$good || in_array(null, $good, true) ? null : min($good);
+            } else {
+                $good = array_filter($good);
+                $good = $good ? min($good) : null;
+            }
+            $when = jdv_admin_escape(is_string($status) && $status !== 'not recorded'
+                ? 'unknown, the status file could not be read' : jdv_admin_card_time($good));
+            if ($spec['place'] === 'host') {
+                $line = jdv_admin_status_word(jdv_admin_card_state($status, jdv_admin_latest_job($db, $slug), $now)['word'])
+                    . ' Last successful run: ' . $when . '.';
+            } else {
+                $line = 'Updated by manual upload. Last good update: ' . $when . '.';
+                if (array_filter(array_column($entries, 'last_error'), static fn($e) => $e !== null))
+                    $line .= ' The last upload attempt recorded an error.';
+            }
+            $html .= '<li class="admin-exhibit"><strong>' . jdv_admin_escape((string)($rows[$slug]['row']['title'] ?? $slug))
+                . '</strong><br>' . $line . '</li>';
+        }
+        return $html . '</ul>';
+    } catch (Throwable) {
+        return '<p>Exhibit status is not available right now.</p>';
+    }
 }
 
 function jdv_admin_not_found(string $path): void
