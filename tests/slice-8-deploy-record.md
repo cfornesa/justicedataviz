@@ -246,3 +246,149 @@ Issue `#110` Step 3 comment: `issuecomment-8143088318`.
 
 
 
+
+---
+
+# Slice 8L — Test-Host Redeploy Record (`2026-12-31`, Issue #114 Navigation Fix, Issue #110, Milestone 15)
+
+- **Tool:** Antigravity
+- **Model:** Gemini Neon, High tier ("Orchestrator — Gemini Neon High")
+- **Mode:** Orchestrator
+- **Date (UTC):** `2026-12-31` (`2026-12-31T03:07:53Z` record write)
+- **Repo / Branch:** `cfornesa/justicedataviz`, branch `slice-8/host-deploy`
+- **Verified `origin/main` pin:** `a9a599b7661f9dc360a86c5ba9ea47b491f2e901` (verified via `git ls-remote origin refs/heads/main`)
+- **Branch base before merge:** `1902a84cf5e60e63f27f3e4a91cf09221121d9fc` (`origin/slice-8/host-deploy`)
+- **Merge commit on `slice-8/host-deploy`:** `0c22bafbee52b74fa36902d46294d320ca981009` (`Merge main (a9a599b7, #114) into slice-8/host-deploy for #110 redeploy`)
+- **Expected conflict resolution:** Single conflict in `lib/admin/view.php` (`admin.css?v=1.8.0` from commit `d5724974` vs `?v=1.9.0` on `main`). Resolved in favor of `main`'s text (`?v=1.9.0`); zero other conflicts. `git diff a9a599b7661f9dc360a86c5ba9ea47b491f2e901..0c22bafbee52b74fa36902d46294d320ca981009` touches only `tests/slice-8-deploy-record.md`.
+- **Scope:** **TEST HOST ONLY** (`https://test.justicedataviz.com`, `u276695328`, Hostinger Cloud Startup via hPanel File Manager + Custom Cron Jobs). Deploys the `#114` admin navigation fix (`lib/admin/police.php`, `lib/admin/view.php`, `public/assets/design/admin.css`; `tests/admin_auth_test.php` is test-only and not deployed). Live `justicedataviz.com`, `jdv-test-config.php`, `.htaccess`, standing cron jobs, `public_html/data/`, `var/pending/police/`, and `/home/u276695328/jdv-police-photo-cache` were never touched. Zero `public/data/police-*` files or photos uploaded. No cache-bust edit needed (`main` already carries `admin.css?v=1.9.0`). No AI migration and no provider key in this run. No merge to `main`.
+- **Pass test:** Test host serves the merged tip (`a9a599b7661f9dc360a86c5ba9ea47b491f2e901`), 3/3 deployed file SHA-256 digests match, standing cron list is identical BEFORE and AFTER, `admin.css` serves at `?v=1.9.0`, all automated checks pass (public no-break routes, signed-out admin sweep with `HEAD /owner-admin/ 200` reported as standing Slice 6 baseline, pending store/config not web-reachable, signed-out navigation spot check), and Police counts are at parity BEFORE and AFTER (`15,550` records, `712` weeks).
+- **Kill lines:** Any hash mismatch; any cron change; any host config value exposed or reachable; any touch of the live domain; any upload of police data files or photos from the repo.
+
+## Step 1 — Pin Verification, Merge & Local Verification
+
+- `git ls-remote origin refs/heads/main` → `a9a599b7661f9dc360a86c5ba9ea47b491f2e901` (exact pin match).
+- `git ls-remote origin refs/heads/slice-8/host-deploy` → `1902a84cf5e60e63f27f3e4a91cf09221121d9fc`.
+- `git merge a9a599b7661f9dc360a86c5ba9ea47b491f2e901 --no-commit` produced `UU lib/admin/view.php` only; resolved via `git checkout --theirs lib/admin/view.php` (line 23 reads `<link rel="stylesheet" href="/assets/design/admin.css?v=1.9.0">`).
+- `git diff a9a599b7661f9dc360a86c5ba9ea47b491f2e901 -- lib/admin/police.php lib/admin/view.php public/assets/design/admin.css tests/admin_auth_test.php`: empty.
+- Local verification:
+  - `php -l lib/admin/police.php lib/admin/view.php`: **PASS** (`No syntax errors detected`).
+  - `php tests/admin_auth_test.php`: **PASS** (`A1–A8`). *(Required running outside sandbox to bind local test server.)*
+  - `php tests/slice-7-nobreak-sweep.php`: **PASS** (`Passed: 27, Failed: 0`).
+- Issue `#110` Step 0 redeploy comment: `issuecomment-8242426302`.
+
+## Step 2 — Clean Tarball & BEFORE State
+
+- **Tarball:** `s8l-redeploy.tgz` (`20,280` B, SHA-256 `45234ca7da2ba4f97636758f87a5bc6e1dc5d8f776c5aadfd8a619a80fe32a5b`), built with Python `tarfile` (`USTAR_FORMAT`). Programmatically verified `3` regular files, `0` symlinks, `0` AppleDouble (`._*`) entries, `0` forbidden paths (`police-`, `/data/`, `/img/`, `config`, `.htaccess`).
+- **Standing Cron List BEFORE (verbatim; total count: 3, temp jobs: 0):**
+  1. `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (Last run: `2026-12-28 02:00:01`)
+  2. `0 12 * * *` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'` (Last run: `2026-12-30 06:00:01`)
+  3. `30 14 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'` (Last run: `2026-12-28 08:30:01`)
+- **Host BEFORE SHA-256 (temp cron `R-B1`, schedule `0 0 1 1 *`, deleted HTTP `204`; reloaded count `3`):**
+  - `jdv-test/lib/admin/police.php`: `9fc24bd084098f1d0013b088f91ad357ca9f12b4a194a6cdcb9cffb7fc6bca25` (exact match to Dec 28 deploy)
+  - `jdv-test/lib/admin/view.php`: `1acdf4b03478848c8de8f6f0e71314a245cf2f9b9d54b668effd9544967bcb1b` (exact match to Dec 28 `d5724974`)
+  - `public_html/assets/design/admin.css`: `d36600d20ece78ebb9639e7bcad816a9c0ee028150d0bce6f11c02b932bb0fd2` (exact match to Dec 28 deploy)
+  - `public_html/data/police-rooms.json`: `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956` (exact match to Dec 28 deploy)
+  - `LINKS=0`
+- **HTTP BEFORE:** `22/22` routes HTTP `200`; `/owner-admin/` served login form only with `/assets/design/admin.css?v=1.8.0` (`4,654` B, `d36600d2...`), zero leaks. Police 5-surface parity BEFORE: `15,550` records, `712` weeks.
+- Issue `#110` Step 2 redeploy comment: `issuecomment-8242488263`.
+
+## Step 3 — Upload, Extract, Deploy 3 Files, Hash Verification & Cron Equality
+
+- **Upload:** `s8l-redeploy.tgz` (`20,280` B / `19.8 KB` shown in File Manager) uploaded via hPanel File Manager (`test.justicedataviz.com`) to `/home/u276695328/jdv-test/`.
+- **Extract (`R-D1`, schedule `0 0 1 1 *`, deleted HTTP `204`):** `L=0 F=3`, listed only `.s8lr/jdv-test/lib/admin/police.php`, `.s8lr/jdv-test/lib/admin/view.php`, `.s8lr/public_html/assets/design/admin.css`.
+- **Copy & cleanup (`R-D2`, schedule `0 0 1 1 *`, deleted HTTP `204`):** `COPY_DONE`; `.s8lr` and `s8l-redeploy.tgz` confirmed removed (`No such file or directory`). *(Command shortened to fit Hostinger's 255-char escaped API limit.)*
+- **AFTER hashes (`R-H1`, schedule `0 0 1 1 *`, deleted HTTP `204`):** **`3/3` exact SHA-256 match**, `L=0`, `public_html/data/police-rooms.json` unchanged.
+
+### Per-File BEFORE and AFTER Host SHA-256 Table (`3/3` exact match)
+
+| # | Host path | BEFORE SHA-256 | AFTER SHA-256 | Expected (pin `a9a599b7`) | Bytes (pin) | Result |
+| ---: | --- | --- | --- | --- | ---: | --- |
+| 1 | `jdv-test/lib/admin/police.php` | `9fc24bd084098f1d0013b088f91ad357ca9f12b4a194a6cdcb9cffb7fc6bca25` | `1c2bc25c96c4d5c8740baf7e1c5cc39b01f5bc45f6e837cf621ff2f3812eb2c6` | `1c2bc25c96c4d5c8740baf7e1c5cc39b01f5bc45f6e837cf621ff2f3812eb2c6` | `54,381` | **MATCH** |
+| 2 | `jdv-test/lib/admin/view.php` | `1acdf4b03478848c8de8f6f0e71314a245cf2f9b9d54b668effd9544967bcb1b` | `3daddac129ead26eff98d768feba7dfde1121a8aeb91d20c2f435c59eadcd99a` | `3daddac129ead26eff98d768feba7dfde1121a8aeb91d20c2f435c59eadcd99a` | `20,285` | **MATCH** |
+| 3 | `public_html/assets/design/admin.css` | `d36600d20ece78ebb9639e7bcad816a9c0ee028150d0bce6f11c02b932bb0fd2` | `ac9ee6186a853e6ad6c6bd1b7b9e25a9b01191187718ce3a0a5f15f91e2a1d77` | `ac9ee6186a853e6ad6c6bd1b7b9e25a9b01191187718ce3a0a5f15f91e2a1d77` | `5,882` | **MATCH** |
+
+- `public_html/assets/design/admin.css`: `-rw-r--r-- 1 u276695328 o1006430626 5882 Dec 31 03:04`.
+- `public_html/data/police-rooms.json`: `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956` (unchanged vs BEFORE).
+
+### Standing Cron List AFTER (reloaded verbatim; **EXACT MATCH** to BEFORE — 3 standing jobs, 0 temp jobs)
+1. `0 8 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;JDV_DB_CONFIG=$D/jdv-test-config.php /usr/bin/php scripts/cron_refresh_police.php --output=$D/public_html/data/police-latest-week.json>>cron.log 2>&1'` (Last run: `2026-12-28 02:00:01`)
+2. `0 12 * * *` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_gaza.php --output-dir=$D/public_html/data>>cron-gaza.log 2>&1'` (Last run: `2026-12-30 06:00:01`)
+3. `30 14 * * 1` — `/bin/sh -c 'cd /home/u276695328/jdv-test;D=../domains/test.justicedataviz.com;/usr/bin/php scripts/pull_media.php --output-dir=$D/public_html/data>>cron-media.log 2>&1'` (Last run: `2026-12-28 08:30:01`)
+
+*(An intermediate unwrapped `R-H1` attempt `Oew3xADzls` that only returned `L=0` was also deleted with HTTP `204`.)*
+- Issue `#110` Step 3 redeploy comment: `issuecomment-8242605289`.
+
+## Step 4 — Post-Deploy Automated Checks on `https://test.justicedataviz.com` (Signed Out Only)
+
+### A. Cache-Bust Asset Verification (`3/3` exact HTTP SHA-256 match)
+- `GET /owner-admin/`: `200`, `1,246` B, `has_password_input: true`, `leaks: []` (none of `Exhibit cards`, `Actions log`, `Edit exhibits`, `Pending Police pulls`, `Pending pulls`, `Photo review`, `Withhold a record`, `Sign out`, `admin-nav`), stylesheet links:
+  - `/assets/shell.css?v=1.6.0`
+  - `/assets/design/tokens.css?v=1.3.0`
+  - `/assets/design/admin.css?v=1.9.0` (and NOT `?v=1.8.0`)
+- `GET /assets/design/admin.css?v=1.9.0`: `200`, `text/css`, `5,882` B, `ac9ee6186a853e6ad6c6bd1b7b9e25a9b01191187718ce3a0a5f15f91e2a1d77` (**MATCH**).
+- `GET /assets/design/tokens.css?v=1.3.0`: `200`, `text/css`, `1,259` B, `e2a658720a3c375e36272868b0cf894c48d2df0cfa5b28cd0c5c06c2ea1d6bf8` (**MATCH**).
+- `GET /assets/shell.css?v=1.6.0`: `200`, `text/css`, `13,107` B, `1b2f2b19b5d131d753b0e0e0da4f55a9ee43b007a703df78706f1b1b67398901` (**MATCH**).
+
+### B. Public No-Break Routes (`22/22` HTTP `200`)
+- All `22/22` routes returned HTTP `200`: home `/`, `/sources`, all 6 exhibits, all 6 `?view=plain` (including Plain View for Police), all 6 `/embed`, `/api/query.php?exhibit=police-murders`, `/owner-admin/`.
+- All `21/21` public routes are byte-for-byte SHA-256 identical to BEFORE.
+- Only diff: `/owner-admin/` (`1,246` B, `e1cc6033...` → `68063dc5...`, `?v=1.8.0` → `?v=1.9.0` + fresh CSRF token).
+- `#97` honesty note verified present on both `/sources` and `/police-murders?view=plain` (`has_new_note: true`, `has_old_note: false`).
+
+### C. Signed-Out Admin Sweep
+- Direct `GET` (zero cookies): **`10/10` HTTP `404`**, zero admin content leaked.
+- Direct `POST /owner-admin/` (zero cookies/CSRF): **`9/9` HTTP `404`**, zero admin content leaked.
+- `php tests/admin_signed_out_sweep.php --url=https://test.justicedataviz.com`:
+  ```text
+  admin_signed_out_sweep FAILED: 1 failures, 107 passes
+  FAIL [A2]: HEAD /owner-admin/ expected 404, got 200
+  ```
+  *(Standing Slice 6 host baseline — reported as baseline, NOT as a new failure; zero new failures.)*
+
+### D. Pending Store, Photo Cache & Config Containment (`8/8` HTTP `404`)
+- `/var/pending/police/pulls/pull-0458c24595ae3554/manifest.json` → `404`
+- `/var/pending/police/pulls/pull-0458c24595ae3554/index.json` → `404`
+- `/var/pending/police/withholds.json` → `404`
+- `/jdv-test/var/pending/police/pulls/pull-0458c24595ae3554/manifest.json` → `404`
+- `/jdv-test/var/pending/police/withholds.json` → `404`
+- `/jdv-test/var/pending/police/img/002d54c8eac618c3e2af635012bcf197a6f871f9.jpg` → `404`
+- `/jdv-police-photo-cache/002d54c8eac618c3e2af635012bcf197a6f871f9.jpg` → `404`
+- `/jdv-test-config.php` → `404`
+
+### E. Police Parity BEFORE vs AFTER (`5/5` exact match)
+
+| Surface | Status | Bytes | SHA-256 (BEFORE = AFTER) | Records / Weeks |
+| --- | ---: | ---: | --- | --- |
+| `/data/police-rooms.json` | `200` | `385,251` | `54aeae47d1804178f0f1e9e6138149108a6f08d7a603e5079152072df317c956` | `15,550` records / `712` rooms |
+| `/api/query.php?exhibit=police-murders&meta=1` | `200` | `14,357` | `ed47f55573cf05e0aad6c129b39c0c08151381f259111cffe64215eac003c320` | `712` approved weeks; facets race/gender/state all `15,550`; `excluded_weeks: []` |
+| `/api/query.php?exhibit=police-murders` | `200` | `9,197` | `e9a435a66d94ca7220f205823656e46f2f4c0eb8f35a92df931ca03ddc80f958` | `match_count: 15550`, `period_count: 15550` |
+| `/data/police-all-records.json` | `200` | `8,269,139` | `706df710360aa4e37cf24fd78d507b2bfa1df62aa60161199db562d357bb2427` | `15,550` records |
+| `/data/police-all-records.csv` | `200` | `2,987,043` | `5fe34b9424dce517ce9999e4e1234d0e665b8bf8d63fab6c2c6b8fd2120cfb72` | `15,550` data rows |
+
+### F. Navigation Spot Check (Signed Out Only)
+- Public pages are unchanged (`21/21` byte-for-byte SHA-256 identical to BEFORE).
+- Signed-out `/owner-admin/` renders only the login form with `admin.css?v=1.9.0` and zero admin navigation links (`leaks: []`). Did not sign in.
+
+## Owner Re-Walk Status (Dec 31, 2026 Redeploy)
+
+| Walk item | Status | Notes |
+| --- | --- | --- |
+| Exhibit cards | **not run** | Owner re-walk pending (real phone and desktop) |
+| Pending page | **not run** | Owner re-walk pending (real phone and desktop) |
+| Photo review | **not run** | Owner re-walk pending (real phone and desktop) |
+| Withhold and resolve | **not run** | Owner re-walk pending (real phone and desktop) |
+| Straight publish | **not run** | Owner re-walk pending (real phone and desktop) |
+| Actions log | **not run** | Owner re-walk pending (real phone and desktop; includes signed-in look settling #114 finding (a)) |
+| `/sources` note | **not run** | Automated text check passed (`#97`); owner visual check pending |
+| AI migration & provider key | **not applicable** | No AI migration or provider key in this run |
+| One AI proposal approve and revert | **not applicable** | Deferred to a later deploy after `#108` |
+
+## Verdict & Checked / Not Checked / Assumptions or Unverified
+
+- **Automated redeploy verdict:** **PASS** (Issue `#110` remains **OPEN** pending the owner re-walk; no merge to `main` performed).
+- **Checked:** `origin/main` pin `a9a599b7661f9dc360a86c5ba9ea47b491f2e901`; merge commit `0c22bafbee52b74fa36902d46294d320ca981009` on `slice-8/host-deploy` (single conflict `lib/admin/view.php` resolved to `main` `?v=1.9.0`); `php -l`, `admin_auth_test.php` (A1–A8), `slice-7-nobreak-sweep.php` (27/27); clean tarball `s8l-redeploy.tgz` (`3` files, `0` symlinks, `0` forbidden); host BEFORE hashes matched Dec 28 deploy (`3/3` + `police-rooms.json`, `LINKS=0`); host AFTER hashes matched pin `a9a599b7` (`3/3`, `police-rooms.json` unchanged, `L=0`); standing cron list BEFORE/AFTER exact match (`3` jobs, `0` temp); `3/3` served CSS HTTP SHA-256 match including `admin.css?v=1.9.0`; `22/22` public/signed-out routes HTTP `200` (`21/21` public identical); `#97` note present; direct signed-out admin `10/10` GET `404` & `9/9` POST `404`; `admin_signed_out_sweep.php` (`107` pass, `1` standing Slice 6 baseline `HEAD /owner-admin/ 200`); `8/8` pending/cache/config `404`; `5/5` Police parity (`15,550` records, `712` weeks); signed-out navigation spot check.
+- **Not checked / not run:** Owner re-walk on real phone and desktop (all 7 admin-track items above — Muse brings the list next); signed-in admin pages (did not sign in); AI migration/provider key/proposal walk (`not applicable`); live domain `justicedataviz.com` (never touched).
+- **Assumptions / unverified:**
+  - Zero credentials, passwords, tokens, API keys, or host config values were read, printed, hashed, stored, or committed in this run.
+  - Pre-existing untracked workspace files (`VALIDATION-RECORD-slice-3L.md`, `lib/query/police-murders.php.backup`, `slice-6d-work/`, `slice-6e-work/`) were left untouched and never staged.
+  - Note on `/api/query.php?exhibit=police-murders`: its SHA-256 was identical BEFORE (`e9a435a6...`) and AFTER (`e9a435a6...`) this redeploy (different from the Dec 28 snapshot's `86ea0d09...`), with identical `9,197` B, `match_count: 15550`, and `period_count: 15550`.
