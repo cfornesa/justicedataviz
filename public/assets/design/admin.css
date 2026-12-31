@@ -145,3 +145,45 @@
 .admin-disclosure > summary.admin-btn { list-style: none; padding-block: 0.5rem; }
 .admin-disclosure > summary.admin-btn::-webkit-details-marker { display: none; }
 .admin-disclosure[open] > summary { margin-block-end: 0.5rem; }
+
+/* Navigation bar. Links wrap; the current page has a thick border and underline, not colour alone. */
+.admin-nav {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: 0.75rem 0.75rem 0;
+}
+.admin-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jdv-gap-button);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--jdv-size-button);
+  padding-inline: 0.75rem;
+  color: var(--jdv-color-text);
+  border: 1px solid var(--jdv-admin-control-border);
+  border-radius: var(--jdv-radius-button);
+  text-decoration: none;
+}
+.admin-nav a:hover { background: var(--jdv-admin-secondary-hover); }
+.admin-nav a[aria-current="page"] {
+  font-weight: 700;
+  border-width: 3px;
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.3em;
+}
+.admin-nav a:focus-visible {
+  outline: var(--jdv-focus-ring-width) solid var(--jdv-color-focus);
+  outline-offset: var(--jdv-focus-ring-offset);
+}
+
+/* Admin home: one short line for each exhibit. */
+.admin-exhibits { margin: 0; padding: 0; list-style: none; }
+.admin-exhibits li + li { margin-block-start: 0.75rem; }
+.admin-exhibits .admin-status { font-size: 1rem; }

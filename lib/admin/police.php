@@ -288,7 +288,7 @@ function jdv_admin_police_reach(string $dataDir, array $query, ?string $pendingD
     $to = $read('to');
     $sort = $read('sort', 'name');
     $direction = $read('direction', 'asc');
-    $body = '<section class="pending-card"><h2>Find a record to withhold</h2>'
+    $body = '<section class="pending-card" id="withhold"><h2>Find a record to withhold</h2>'
         . '<form method="get" action="/owner-admin/"><input type="hidden" name="v" value="pending">'
         . '<label>Name <input name="term" value="' . jdv_admin_escape($term) . '"></label> '
         . '<label>State <input name="state" value="' . jdv_admin_escape($state) . '"></label> '
@@ -488,6 +488,14 @@ function jdv_admin_police_pull_list(array $config): array
     return $pulls;
 }
 
+/** The newest unapproved pull in a jdv_admin_police_pull_list(), or null. */
+function jdv_admin_police_waiting(array $pulls): ?array
+{
+    foreach ($pulls as $pull)
+        if (!$pull['approved']) return $pull;
+    return null;
+}
+
 /** Holds as key => list of kinds. */
 function jdv_admin_police_hold_kinds(array $entries): array
 {
@@ -609,7 +617,7 @@ function jdv_admin_police_review(array $config, array $listed, ?object $status, 
             ['Photos reused from cache (distinct links)', max(0, $pull['photos'] - $pull['photos_fetched'])],
             ['Photos failed (distinct links, counted at build)', $pull['photos_failed']],
             ['New photo count', $facts['photos']],
-        ]) . '<p><a href="?v=photos&amp;pull=' . rawurlencode($pullId) . '">Review photos of new and changed records ('
+        ]) . '<p><a href="?v=photos&amp;pull=' . rawurlencode($pullId) . '">Photo review: new and changed records ('
             . $facts['photos'] . ')</a></p>';
     }
     $html .= jdv_admin_police_block('pull-summary', $heading, $body);
@@ -729,7 +737,9 @@ function jdv_admin_police_style(): string
 
 function jdv_admin_pending_page(array $config): void
 {
-    $body = jdv_admin_police_style() . '<h1>Pending Police pulls</h1><p><a href="/owner-admin/">Admin home</a></p>';
+    $body = jdv_admin_police_style() . '<h1>Pending Police pulls</h1><p><a href="/owner-admin/">Admin home</a></p>'
+        . '<p>Pending covers Police pulls only. The other datasets are checked from their exhibit cards, which also '
+        . 'refresh the ones that run on this host: <a href="/owner-admin/?v=cards">Exhibit cards</a>.</p>';
     $flash = $_SESSION['police_result'] ?? null;
     unset($_SESSION['police_result']);
     if ($flash !== null) {
@@ -761,9 +771,13 @@ function jdv_admin_pending_page(array $config): void
         $body .= '<p role="alert">The run status file is unreadable, so whether the latest run failed is not known.</p>';
     }
     $pulls = jdv_admin_police_pull_list($config);
-    $newest = null;
-    foreach ($pulls as $pull)
-        if (!$pull['approved']) { $newest = $pull; break; }
+    $newest = jdv_admin_police_waiting($pulls);
+    $body .= '<p id="photo-review">' . ($newest === null
+        ? 'Photo review: no pull is waiting for approval, so there are no new photos to review.'
+        : ($newest['error'] !== null ? 'Photo review: the waiting pull cannot be read, so its photos cannot be shown.'
+            : '<a href="?v=photos&amp;pull=' . rawurlencode($newest['pull']) . '">Photo review</a>: photos of new and '
+                . 'changed records in the waiting pull.'))
+        . '</p><p><a href="#withhold">Withhold a record or photo</a></p>';
     if ($newest !== null || ($status->stale_reason ?? null) === 'failed_pull')
         $body .= jdv_admin_police_review($config, $newest ?? [], $status, $holdEntries, $holdError, $_GET);
     else
@@ -775,7 +789,7 @@ function jdv_admin_pending_page(array $config): void
         if (count($others) > 20) $body .= '<p class="admin-note">Showing the newest 20 of ' . count($others) . '.</p>';
         $body .= '<ul>';
         foreach (array_slice($others, 0, 20) as $pull) {
-            $body .= '<li><a href="?v=photos&amp;pull=' . rawurlencode($pull['pull']) . '">' . jdv_admin_escape($pull['pull']) . '</a> · '
+            $body .= '<li><a href="?v=photos&amp;pull=' . rawurlencode($pull['pull']) . '">Photo review: ' . jdv_admin_escape($pull['pull']) . '</a> · '
                 . jdv_admin_escape($pull['run'] ?? 'run time not recorded') . ' · '
                 . ($pull['error'] !== null ? 'Invalid: ' . jdv_admin_escape($pull['error'])
                     : $pull['records'] . ' records · ' . $pull['weeks'] . ' weeks · ' . ($pull['approved'] ? 'approved' : 'not approved'))
@@ -805,7 +819,7 @@ function jdv_admin_pending_page(array $config): void
 
 function jdv_admin_photos_page(array $config, string $pull, int $page): void
 {
-    $body = jdv_admin_police_style() . '<h1>Police pull ' . jdv_admin_escape($pull) . '</h1><p><a href="?v=pending">Pending pulls</a></p>';
+    $body = jdv_admin_police_style() . '<h1>Photo review: Police pull ' . jdv_admin_escape($pull) . '</h1><p><a href="?v=pending">Pending pulls</a></p>';
     $flash = $_SESSION['police_result'] ?? null;
     unset($_SESSION['police_result']);
     if ($flash !== null && $flash['pull'] === $pull) {

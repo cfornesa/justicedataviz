@@ -118,10 +118,10 @@ try {
     }
     check_admin(str_contains($body, 'Try later.'), 'A2 locked');
     [, $body] = admin_request('/owner-admin/', 'POST', ['csrf'=>$token, 'password'=>$password], $cookie, $origin);
-    check_admin(str_contains($body, 'Try later.') && !str_contains($body, '<h1>Signed in'), 'A2 correct locked');
+    check_admin(str_contains($body, 'Try later.') && !str_contains($body, '<h1>Admin home'), 'A2 correct locked');
     file_put_contents($clock, (string) ($start + 900));
     [$status, $body, $headers] = admin_request('/owner-admin/', 'POST', ['csrf'=>$token, 'password'=>$password], $cookie, $origin);
-    check_admin($status === 200 && str_contains($body, '<h1>Signed in'), 'A2 unlock');
+    check_admin($status === 200 && str_contains($body, '<h1>Admin home'), 'A2 unlock');
     echo "A2 PASS\n";
     $newCookie = admin_cookie($headers);
     $joined = strtolower(implode("\n", $headers));
@@ -135,7 +135,7 @@ try {
     echo "A3 PASS\n";
     foreach ([[[], $origin], [['csrf'=>'wrong'], $origin], [['csrf'=>$token], 'https://foreign.invalid']] as [$data, $source]) {
         check_admin(admin_request('/owner-admin/', 'POST', $data + ['action'=>'logout'], $cookie, $source)[0] === 404, 'A4 reject');
-        check_admin(str_contains(admin_request('/owner-admin/', 'GET', [], $cookie)[1], '<h1>Signed in'), 'A4 unchanged');
+        check_admin(str_contains(admin_request('/owner-admin/', 'GET', [], $cookie)[1], '<h1>Admin home'), 'A4 unchanged');
     }
     echo "A4 PASS\n";
     file_put_contents($clock, (string) ($start + 900 + 1860));
@@ -148,7 +148,7 @@ try {
     $born = $start + 900 + 1860;
     for ($step = 1; $step <= 16; $step++) {
         file_put_contents($clock, (string) ($born + $step * 1799));
-        check_admin(str_contains(admin_request('/owner-admin/', 'GET', [], $cookie)[1], '<h1>Signed in'), 'A5 active');
+        check_admin(str_contains(admin_request('/owner-admin/', 'GET', [], $cookie)[1], '<h1>Admin home'), 'A5 active');
     }
     file_put_contents($clock, (string) ($born + 28800));
     check_admin(admin_request('/owner-admin/', 'GET', [], $cookie)[0] === 404, 'A5 absolute');
