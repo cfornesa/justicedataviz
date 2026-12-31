@@ -5,6 +5,8 @@ RewriteEngine On
 # Block direct access to dotfiles
 RewriteRule (^|/)\. - [F,L]
 
+RewriteRule ^index\.html$ / [R=301,L]
+
 # Serve existing files and directories directly
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
